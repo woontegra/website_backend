@@ -21,6 +21,7 @@ import { createBhCentralCheckoutOrder, validateBilirkisiCheckoutCoupon } from '.
 import { createBhDesktopFirstPurchaseOrder, loadDesktopPurchaseQuote } from '../services/bhDesktopPurchase.service'
 import { startBhDesktopTrial } from '../services/bhDesktopTrial.service'
 import { presentPublicClientError } from '../lib/publicClientError'
+import { guardDemoForm } from '../lib/demoFormGuard'
 
 function customerUpstreamMessage(error: string): string {
   if (/fetch failed|econnrefused|enotfound|econnreset|socket|zaman aşımı/i.test(error)) {
@@ -266,8 +267,10 @@ export async function getBhCampaignByCode(req: Request, res: Response) {
 }
 
 export async function postBhDemoRequest(req: Request, res: Response) {
+  const guard = await guardDemoForm(req)
+  if (!guard.ok) return res.status(guard.status).json(guard.body)
   // Demo does not create commission; attribution cookie remains (first-touch TTL).
-  const result = await bhUpstreamFetch('POST', '/api/demo/request', req.body, {
+  const result = await bhUpstreamFetch('POST', '/api/demo/request', guard.cleanBody, {
     cookie: req.headers.cookie,
     timeoutMs: 45_000,
   })
@@ -786,7 +789,9 @@ export async function postBhRenewalResolve(req: Request, res: Response) {
 }
 
 export async function postBhDesktopTrial(req: Request, res: Response) {
-  const body = (req.body || {}) as Record<string, unknown>
+  const guard = await guardDemoForm(req)
+  if (!guard.ok) return res.status(guard.status).json(guard.body)
+  const body = guard.cleanBody
   const result = await startBhDesktopTrial({
     platformRaw: body.platform,
     profileRaw: body,

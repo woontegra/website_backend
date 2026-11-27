@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
 import { muvekkilKasaSaasDemoService } from '../services/muvekkilKasaSaasDemo.service'
 import { presentPublicClientError } from '../lib/publicClientError'
+import { guardDemoForm } from '../lib/demoFormGuard'
 
 function readString(body: Record<string, unknown>, key: string): string {
   const v = body[key]
@@ -9,7 +10,9 @@ function readString(body: Record<string, unknown>, key: string): string {
 }
 
 export async function createMuvekkilKasaDemoRequest(req: Request, res: Response) {
-  const body = (req.body ?? {}) as Record<string, unknown>
+  const guard = await guardDemoForm(req)
+  if (!guard.ok) return res.status(guard.status).json(guard.body)
+  const body = guard.cleanBody
   try {
     const data = await muvekkilKasaSaasDemoService.createDemoRequest({
       fullName: readString(body, 'fullName'),
