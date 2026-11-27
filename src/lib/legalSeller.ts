@@ -16,7 +16,7 @@ export function buildSellerVars(): Record<string, string> {
     sellerPhone: process.env.SELLER_LEGAL_PHONE?.trim() || '+90 532 317 17 55',
     sellerAddress:
       process.env.SELLER_LEGAL_ADDRESS?.trim() ||
-      'İskele Mahallesi Bademli Caddesi Hanlılar 2 Sitesi 43/6 Datça / Muğla 48900',
+      'İskele Mahallesi Bademli Caddesi 43/6 Datça-Muğla',
     sellerTaxOffice: process.env.SELLER_LEGAL_TAX_OFFICE?.trim() || 'Datça Vergi Dairesi',
     sellerTaxNumber: process.env.SELLER_LEGAL_TAX_NUMBER?.trim() || '8141122110',
     sellerMersis: process.env.SELLER_LEGAL_MERSIS?.trim() || '0814112211000001',
