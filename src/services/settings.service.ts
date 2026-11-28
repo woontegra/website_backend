@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS = {
   borderRadius: 'lg',
   buttonStyle: 'solid',
   contactEmail: 'info@woontegra.com',
-  contactPhone: '0532 317 17 55',
+  contactPhone: '0252 606 06 50',
   contactWhatsApp: '905323171755',
   contactAddress: 'İskele Mahallesi Bademli Caddesi 43/6 Datça-Muğla',
   googleMapsEmbed: '',

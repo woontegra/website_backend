@@ -13,7 +13,7 @@ export function buildSellerVars(): Record<string, string> {
     sellerTitle:
       process.env.SELLER_LEGAL_TITLE?.trim() || 'Woontegra Teknoloji Yazılım ve Dijital Hizmetler Ltd. Şti.',
     sellerEmail: process.env.SELLER_LEGAL_EMAIL?.trim() || 'info@woontegra.com',
-    sellerPhone: process.env.SELLER_LEGAL_PHONE?.trim() || '+90 532 317 17 55',
+    sellerPhone: process.env.SELLER_LEGAL_PHONE?.trim() || '0252 606 06 50',
     sellerAddress:
       process.env.SELLER_LEGAL_ADDRESS?.trim() ||
       'İskele Mahallesi Bademli Caddesi 43/6 Datça-Muğla',
