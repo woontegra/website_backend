@@ -1336,7 +1336,7 @@ export type AdminOrderListQuery = {
 }
 
 const ADMIN_ORDERS_DEFAULT_TAKE = 50
-const ADMIN_ORDERS_MAX_TAKE = 200
+const ADMIN_ORDERS_MAX_TAKE = 1000
 
 /** Kart kaydı, dry-run dahil, gerçek PayTR başarısı olmadan listeye girmez. */
 export const excludeUnpaidCardCheckoutWhere: Prisma.OrderWhereInput = {
