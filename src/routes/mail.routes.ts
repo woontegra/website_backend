@@ -1,5 +1,6 @@
 import express from 'express'
 import { mailService } from '../services/mail.service'
+import { contactMessagesService } from '../services/contact-messages.service'
 
 const router = express.Router()
 
@@ -24,6 +25,19 @@ router.post('/offer', async (req, res) => {
 
   if (!name || !email || !phone || !service) {
     return res.status(400).json({ success: false, message: 'Zorunlu alanlar eksik' })
+  }
+
+  // Teklif talebi e-posta gitmese bile kaybolmasın: panelde Mesajlar sayfasına kaydedilir.
+  try {
+    const noteText = typeof note === 'string' && note.trim() ? `\n\n${note.trim()}` : ''
+    await contactMessagesService.create({
+      name: String(name).slice(0, 200),
+      email: String(email).slice(0, 200),
+      phone: String(phone).slice(0, 50),
+      message: `[Teklif talebi] Hizmet: ${String(service).slice(0, 200)}${noteText}`.slice(0, 5000),
+    })
+  } catch (saveErr) {
+    console.error('[mail/offer] teklif talebi kaydedilemedi', saveErr)
   }
 
   try {

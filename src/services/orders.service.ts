@@ -1518,7 +1518,16 @@ export const ordersAdminService = {
         paidAt: true,
         paymentConfirmedAt: true,
         createdAt: true,
-        items: { orderBy: { id: 'asc' }, take: 1, select: { productName: true } },
+        downloadEmailSentAt: true,
+        items: {
+          orderBy: { id: 'asc' },
+          select: {
+            productName: true,
+            licenseServerLastError: true,
+            downloadUrl: true,
+            product: { select: { licenseRequired: true, productType: true, slug: true, licenseAppCode: true } },
+          },
+        },
         _count: { select: { items: true } },
         paymentTransactions: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true } },
       },
@@ -1549,6 +1558,11 @@ export const ordersAdminService = {
       paidAt: o.paidAt?.toISOString() ?? null,
       paymentConfirmedAt: o.paymentConfirmedAt?.toISOString() ?? null,
       createdAt: o.createdAt.toISOString(),
+      deliveryEmailStatus: resolveDeliveryEmailStatus({
+        downloadEmailSentAt: o.downloadEmailSentAt,
+        adminNote: o.adminNote,
+        items: o.items,
+      }),
     }))
   },
 
