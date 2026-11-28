@@ -13,6 +13,7 @@ import {
   getBhRemoteAdminAuthorization,
 } from '../services/bhAdminAuth.service'
 import { isBhRemoteReadAllowed } from '../lib/assertSafeBhUpstream'
+import { prisma } from '../lib/prisma'
 import { applyBhDesktopYearlyOffer } from '../lib/bhDesktopYearlyOffer'
 import {
   clearBhListedPriceOverride,
@@ -80,6 +81,70 @@ async function proxyRemoteReadGet(res: Response, path: string, timeoutMs = 30_00
  * even when localhost BH webapi is down; fall back to local BH_WEBAPI_URL.
  * Mutations continue to use `proxy()` (local-only writes).
  */
+/**
+ * BH tarafı kupon indirimini bilmez: sitede kuponla ödenen tutar BH kayıtlarında indirimsiz görünür.
+ * Liste satırlarına sitedeki gerçek ödeme bilgisini (bhSaleRef eşleşmesiyle) ekler.
+ */
+async function attachWebsitePayments(result: BhUpstreamResult, refKey: 'merchantOid' | 'orderNo') {
+  if (!result.ok) return result
+  const body = result.data as { data?: { items?: Record<string, unknown>[] } } | undefined
+  const items = body?.data?.items
+  if (!Array.isArray(items) || !items.length) return result
+  const refs = items.map((i) => String(i[refKey] ?? '').trim()).filter(Boolean)
+  if (!refs.length) return result
+  try {
+    const orders = await prisma.order.findMany({
+      where: { bhSaleRef: { in: refs } },
+      select: {
+        bhSaleRef: true,
+        orderNo: true,
+        status: true,
+        total: true,
+        subtotal: true,
+        couponCodeSnapshot: true,
+        couponDiscountAmount: true,
+      },
+    })
+    const byRef = new Map(orders.map((o) => [o.bhSaleRef, o]))
+    for (const item of items) {
+      const o = byRef.get(String(item[refKey] ?? '').trim())
+      if (!o) continue
+      item.website = {
+        orderNo: o.orderNo,
+        status: o.status,
+        paidKurus: Math.round(Number(o.total) * 100),
+        subtotalKurus: Math.round(Number(o.subtotal) * 100),
+        couponCode: o.couponCodeSnapshot ?? null,
+        couponDiscountKurus: o.couponDiscountAmount == null ? null : Math.round(Number(o.couponDiscountAmount) * 100),
+      }
+    }
+  } catch (err) {
+    console.error('[bh-admin] website payment enrich failed', err)
+  }
+  return result
+}
+
+async function readGet(path: string, timeoutMs = 30_000): Promise<BhUpstreamResult | { authError: { status: number; error: string } }> {
+  if (isBhRemoteReadAllowed()) {
+    const auth = await getBhRemoteAdminAuthorization()
+    if (auth.ok) {
+      const remote = await bhUpstreamRemoteReadGet(path, { authorization: auth.authorization, timeoutMs })
+      if (remote.ok) return remote
+    }
+  }
+  const auth = await getBhAdminAuthorization()
+  if (!auth.ok) return { authError: { status: auth.status, error: auth.error } }
+  return bhUpstreamFetch('GET', path, undefined, { authorization: auth.authorization, timeoutMs })
+}
+
+async function proxyReadGetWithWebsitePayments(res: Response, path: string, refKey: 'merchantOid' | 'orderNo') {
+  const result = await readGet(path)
+  if ('authError' in result) {
+    return res.status(result.authError.status).json({ success: false, message: result.authError.error })
+  }
+  return sendUpstream(res, await attachWebsitePayments(result, refKey))
+}
+
 async function proxyReadGet(res: Response, path: string, timeoutMs = 30_000) {
   if (isBhRemoteReadAllowed()) {
     const auth = await getBhRemoteAdminAuthorization()
@@ -472,7 +537,7 @@ export async function getBhAdminDemoRequests(req: Request, res: Response) {
 }
 
 export async function getBhAdminOrders(req: Request, res: Response) {
-  return proxyReadGet(res, `/api/admin/orders${qs(req)}`)
+  return proxyReadGetWithWebsitePayments(res, `/api/admin/orders${qs(req)}`, 'merchantOid')
 }
 
 export async function getBhAdminOrderDetail(req: Request, res: Response) {
@@ -500,7 +565,7 @@ export async function postBhAdminBankTransferReject(req: Request, res: Response)
 }
 
 export async function getBhAdminLegalArchives(req: Request, res: Response) {
-  return proxyReadGet(res, `/api/admin/legal-archives${qs(req)}`)
+  return proxyReadGetWithWebsitePayments(res, `/api/admin/legal-archives${qs(req)}`, 'orderNo')
 }
 
 export async function getBhAdminLegalArchiveDetail(req: Request, res: Response) {
