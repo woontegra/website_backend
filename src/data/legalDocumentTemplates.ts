@@ -250,17 +250,14 @@ ${SELLER_BLOCK}
 <p><strong>Sipariş:</strong> {{orderNo}}</p>
 <h2>Ürünler</h2>
 {{productList}}
+<h2>Onay beyanı</h2>
+<p>Siparişimin onaylanmasıyla birlikte <strong>lisans anahtarının ve kurulum bağlantısının bana hemen iletilmesini</strong> talep ediyorum. Gayrimaddi malın bu şekilde anında teslim edileceğini ve bu nedenle Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin birinci fıkrasının (ğ) bendi uyarınca <strong>cayma hakkımın sona ereceğini</strong> bildiğimi kabul ediyorum.</p>
 <h2>Bilgilendirme</h2>
-<p>Mesafeli sözleşmelerde tüketicinin 14 gün içinde herhangi bir gerekçe göstermeksizin cayma hakkı bulunmaktadır. Ancak 6502 sayılı Kanun’un 15/1-ğ bendi ve Mesafeli Sözleşmeler Yönetmeliği’nin 15. maddesi uyarınca; <strong>elektronik ortamda anında ifa edilen hizmetler</strong> ile <strong>anında teslim edilen dijital içerikler</strong> bakımından, tüketicinin onayı ile ifaya başlanması hâlinde cayma hakkı kullanılamayabilir.</p>
-<h2>Açık onay beyanı</h2>
-<p>Alıcı olarak;</p>
 <ul>
-<li>Ödeme sonrasında <strong>dijital ürünün / kurulum dosyasının</strong> tarafıma elektronik ortamda sunulmasını,</li>
-<li>Lisans anahtarı ve aktivasyon bilgilerinin iletilmesini,</li>
-<li>Bu kapsamda <strong>dijital ürünün teslimatına / ifasına başlanmasını</strong> talep ettiğimi,</li>
-<li>Cayma hakkına ilişkin <strong>istisna hakkında bilgilendirildiğimi</strong> ve bu kapsamda cayma hakkımın kullanılamayabileceğini,</li>
+<li>Bu onayı vermezseniz sipariş tamamlanamaz. Deneme sürümü sunulan ürünleri satın almadan önce ücretsiz deneyebilirsiniz.</li>
+<li>Ürünün ayıplı olması hâlinde 6502 sayılı Kanun'dan doğan yasal haklarınız saklıdır.</li>
+<li>Onayınız; zamanı, IP adresiniz ve bu metnin sürümüyle birlikte sipariş kaydınızda saklanır.</li>
 </ul>
-<p><strong>açıkça kabul ve beyan ederim.</strong></p>
 ${ELECTRONIC_RECORD}
 </div>`
 
@@ -273,16 +270,14 @@ ${SELLER_BLOCK}
 <p><strong>Sipariş:</strong> {{orderNo}}</p>
 <h2>Hizmetler</h2>
 {{productList}}
-<p><strong>Hizmet türü:</strong> Web tabanlı SaaS aboneliği (dijital hizmet)<br/><strong>Abonelik süresi:</strong> 1 yıl (yıllık abonelik)<br/><strong>Başlangıç tarihi:</strong> Ödeme onayı ve hesap aktivasyonu sonrası başlar<br/><strong>Bitiş tarihi:</strong> Başlangıç tarihinden itibaren 1 yıl sonra sona erer</p>
+<p><strong>Hizmet türü:</strong> Web tabanlı SaaS aboneliği (dijital hizmet)<br/><strong>Abonelik süresi:</strong> Siparişte seçilen plana göre<br/><strong>Başlangıç tarihi:</strong> Ödeme onayı ve hesap aktivasyonu ile başlar</p>
+<h2>Onay beyanı</h2>
+<p>Siparişimin onaylanmasıyla birlikte <strong>aboneliğimin hemen aktif edilmesini ve kullanıcı hesabımın açılmasını</strong> talep ediyorum. Hizmetin bu şekilde elektronik ortamda anında ifasına başlanacağını ve bu nedenle Mesafeli Sözleşmeler Yönetmeliği'nin 15. maddesinin birinci fıkrasının (ğ) bendi uyarınca <strong>cayma hakkımın sona ereceğini</strong> bildiğimi kabul ediyorum.</p>
 <h2>Bilgilendirme</h2>
-<p>SaaS (web tabanlı yazılım) hizmetleri elektronik ortamda ifa edilir. Tüketicinin onayı ile ödeme sonrası hizmetin derhâl aktif edilmesi hâlinde, ilgili mevzuat uyarınca cayma hakkı istisnası uygulanabilir.</p>
-<h2>Açık onay beyanı</h2>
-<p>Abone olarak;</p>
 <ul>
-<li><strong>Aboneliğimin ödeme sonrası hemen aktif edilmesini</strong>,</li>
-<li>Kullanıcı hesabımın oluşturulmasını ve dijital hizmetin <strong>ifasına başlanmasını</strong>,</li>
-<li>Bu kapsamda cayma hakkı <strong>istisnası hakkında bilgilendirildiğimi</strong> ve cayma hakkımın kullanılamayabileceğini,</li>
+<li>Bu onayı vermezseniz sipariş tamamlanamaz. Deneme sürümü sunulan ürünleri satın almadan önce ücretsiz deneyebilirsiniz.</li>
+<li>Ürünün ayıplı olması hâlinde 6502 sayılı Kanun'dan doğan yasal haklarınız saklıdır.</li>
+<li>Onayınız; zamanı, IP adresiniz ve bu metnin sürümüyle birlikte sipariş kaydınızda saklanır.</li>
 </ul>
-<p><strong>açıkça kabul ve beyan ederim.</strong></p>
 ${ELECTRONIC_RECORD}
 </div>`
