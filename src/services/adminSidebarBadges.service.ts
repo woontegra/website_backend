@@ -28,11 +28,13 @@ export async function getAdminSidebarBadges(): Promise<AdminSidebarBadges> {
 
   const [ordersPending, paymentsPending, saasExpiringSoon, unreadRequests] = await Promise.all([
     prisma.order.count({
-      where: { status: OrderStatus.PENDING, AND: [excludeUnpaidCardCheckoutWhere] },
+      // Silinen (arşivlenen) siparişler sayılmaz.
+      where: { status: OrderStatus.PENDING, archivedAt: null, AND: [excludeUnpaidCardCheckoutWhere] },
     }),
     prisma.order.count({
       where: {
         OR: [{ status: OrderStatus.PENDING }, { status: OrderStatus.FAILED }],
+        archivedAt: null,
         AND: [excludeUnpaidCardCheckoutWhere],
       },
     }),
