@@ -1135,3 +1135,75 @@ model AffiliatePartnerSession {
   @@index([accessId])
   @@index([expiresAt])
 }
+
+/// Ziyaretçi sayımı (gün + tek yönlü özet). Ham IP veya çerez saklanmaz; kayıtlar 400 gün sonra silinir.
+model SiteVisit {
+  id          String   @id @default(uuid())
+  day         String
+  visitorHash String
+  pageViews   Int      @default(1)
+  lastPath    String?
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([day, visitorHash])
+  @@index([lastSeenAt])
+}
+
+/// Bilirkişi Hesap dışındaki ürünlerin demo talepleri (panelde "Demo Talepleri" için kopya).
+model DemoRequest {
+  id           String   @id @default(uuid())
+  product      String
+  fullName     String
+  email        String
+  phone        String?
+  organization String?
+  city         String?
+  createdAt    DateTime @default(now())
+
+  @@index([product, createdAt])
+}
+
+/// Ticari elektronik ileti (kampanya e-postası) izni. Abonelikten çıkan REVOKED olur.
+model MarketingConsent {
+  email       String    @id
+  status      String
+  source      String?
+  consentText String?
+  ip          String?
+  grantedAt   DateTime?
+  revokedAt   DateTime?
+  updatedAt   DateTime  @default(now())
+}
+
+/// Panelden gönderilen e-posta kampanyası.
+model EmailCampaign {
+  id            String    @id
+  kind          String
+  subject       String
+  body          String
+  couponCode    String?
+  ctaLabel      String?
+  ctaUrl        String?
+  audience      String
+  onlyConsented Boolean   @default(true)
+  status        String
+  totalCount    Int       @default(0)
+  sentCount     Int       @default(0)
+  failedCount   Int       @default(0)
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+}
+
+model EmailCampaignRecipient {
+  id         String    @id
+  campaignId String
+  email      String
+  name       String?
+  status     String
+  error      String?
+  sentAt     DateTime?
+
+  @@unique([campaignId, email])
+  @@index([status])
+}

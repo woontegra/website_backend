@@ -499,6 +499,16 @@ async function sendMkSaasDemoAdminNotification(input: {
 }
 
 export const mailService = {
+  /** Panelden gönderilen kampanya e-postaları için: hazır HTML ile gönderim. */
+  async sendCampaignMail(options: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> }) {
+    await dispatchMail(options)
+  },
+
+  /** E-posta şablonlarında kullanılan site logosu adresi. */
+  async getMailLogoUrl(): Promise<string | null> {
+    return resolveMailLogoUrl()
+  },
+
   async sendPaidSaasDeliveryPendingMail(input: {
     customerName: string
     customerEmail: string

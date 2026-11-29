@@ -49,6 +49,10 @@ import { saasMembershipsAdminRoutes } from './routes/saasMemberships.admin.route
 import { downloadStatsAdminRoutes } from './routes/downloadStats.admin.routes'
 import { customersAdminRoutes } from './routes/customers.admin.routes'
 import { adminSidebarBadgesRoutes } from './routes/sidebarBadges.admin.routes'
+import { siteVisitsRoutes } from './routes/siteVisits.routes'
+import { demoRequestsRoutes } from './routes/demoRequests.routes'
+import { emailCampaignsRoutes } from './routes/emailCampaigns.routes'
+import { startEmailCampaignWorker } from './services/emailCampaigns.service'
 import { testDataCleanupAdminRoutes } from './routes/testDataCleanup.admin.routes'
 import { licenseProgramsAdminRoutes } from './routes/licensePrograms.admin.routes'
 import { paymentsPublicRoutes } from './routes/payments.public.routes'
@@ -183,6 +187,9 @@ app.use('/api/partner', partnerPortalRoutes)
 app.use('/api/payments', paymentsPublicRoutes)
 app.use('/api/product-categories', productCategoriesPublicRoutes)
 app.use('/api/navigation-menu', navigationMenuPublicRoutes)
+app.use('/api', siteVisitsRoutes)
+app.use('/api', demoRequestsRoutes)
+app.use('/api', emailCampaignsRoutes)
 /**
  * Sipariş güncelleme / silme — doğrudan app seviyesinde kayıtlı.
  * Bazı ortamlarda yalnızca `app.use('/api/admin', router)` zinciriyle tanımlanan PATCH/DELETE eşleşmeyebiliyor (404 "Endpoint bulunamadı").
@@ -257,6 +264,7 @@ assertProductionJwtSecret()
 
 app.listen(PORT, () => {
   console.log(`Woontegra API http://localhost:${PORT}`)
+  startEmailCampaignWorker()
   const blob = getVercelBlobConfigStatus()
   console.log(
     `[startup] website media blobConfigured=${blob.configured}${

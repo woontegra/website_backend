@@ -4,6 +4,7 @@ import { postKoopPlusJson } from '../lib/koopplusIntegration'
 import { prisma } from '../lib/prisma'
 import { koopPlusSlugs } from '../lib/koopplusProduct'
 import { campaignsService } from '../services/campaigns.service'
+import { saveDemoRequestCopy } from '../routes/demoRequests.routes'
 import {
   KOOPPLUS_MAX_QUANTITY,
   clampKoopPlusQuantity,
@@ -113,6 +114,15 @@ export async function createKoopPlusDemoRequest(req: Request, res: Response) {
       : { success: upstream.ok, ...(upstream.ok ? {} : { error: 'Demo talebi işlenemedi.' }) }
   if (!upstream.ok) {
     console.warn('[koopplus] demo-request rejected', { status: upstream.status })
+  } else {
+    await saveDemoRequestCopy({
+      product: 'koopplus',
+      fullName,
+      email,
+      phone,
+      organization: cooperativeName,
+      city: [city, district].filter(Boolean).join(' / ') || null,
+    })
   }
   return res.status(upstream.status).json(json)
 }
