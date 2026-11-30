@@ -53,6 +53,12 @@ import { siteVisitsRoutes } from './routes/siteVisits.routes'
 import { demoRequestsRoutes } from './routes/demoRequests.routes'
 import { emailCampaignsRoutes } from './routes/emailCampaigns.routes'
 import { startEmailCampaignWorker } from './services/emailCampaigns.service'
+import {
+  callCenterContextMiddleware,
+  callCenterReferralRedirect,
+  installCallCenterOrderMiddleware,
+  startCallCenterSyncWorker,
+} from './services/callCenter.service'
 import { testDataCleanupAdminRoutes } from './routes/testDataCleanup.admin.routes'
 import { licenseProgramsAdminRoutes } from './routes/licensePrograms.admin.routes'
 import { paymentsPublicRoutes } from './routes/payments.public.routes'
@@ -150,6 +156,11 @@ app.use(
 )
 
 app.use(createGlobalRateLimiter())
+
+// Call center bağlantısı: link çerezi + siparişe kod yazma
+installCallCenterOrderMiddleware()
+app.use(callCenterContextMiddleware)
+app.get('/api/cc/r', callCenterReferralRedirect)
 
 app.use('/api/auth', authRoutes)
 app.use('/api/users', usersRoutes)
@@ -265,6 +276,7 @@ assertProductionJwtSecret()
 app.listen(PORT, () => {
   console.log(`Woontegra API http://localhost:${PORT}`)
   startEmailCampaignWorker()
+  startCallCenterSyncWorker()
   const blob = getVercelBlobConfigStatus()
   console.log(
     `[startup] website media blobConfigured=${blob.configured}${

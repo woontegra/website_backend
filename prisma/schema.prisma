@@ -651,6 +651,12 @@ model Order {
   shippingStatus            String?       @db.VarChar(120)
   /// Soft delete: arşivlenmiş siparişler listede gösterilmez
   archivedAt                DateTime?
+  /// Call center: müşteri call center linkiyle geldiyse sipariş anında tarayıcıdaki kod
+  callCenterCode            String?       @db.VarChar(64)
+  /// Call center programına "ödendi" bildirildiği zaman
+  callCenterSyncedAt        DateTime?
+  /// Call center programına "iptal/iade" bildirildiği zaman
+  callCenterRefundSyncedAt  DateTime?
   /// Affiliate: sipariş anında çerezden çözülen bağlantı (PayTR callback’te çerez yok)
   affiliateLinkId           String?
   affiliateLink             AffiliateLink? @relation(fields: [affiliateLinkId], references: [id], onDelete: SetNull)
