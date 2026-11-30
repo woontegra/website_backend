@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { prisma } from '../lib/prisma'
-import { escapeMailHtml, mailWelcomeHtmlDocument } from '../lib/mailHtmlLayout'
+import { escapeMailHtml } from '../lib/mailHtmlLayout'
 import { pickPublicSiteOrigin } from '../lib/mailDeliveryUrl'
 import { mailService } from './mail.service'
 import { bhUpstreamFetch } from './bhWebapi.client'
@@ -194,10 +194,13 @@ function inlineMd(text: string): string {
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(
       /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
-      '<a href="$2" style="color:#2563eb;text-decoration:underline;">$1</a>',
+      '<a href="$2" style="color:#15803d;text-decoration:underline;">$1</a>',
     )
     .replace(/\n/g, '<br/>')
 }
+
+const FONT = 'Arial,Helvetica,sans-serif'
+const GREEN = '#16a34a'
 
 function bodyToHtml(body: string): string {
   return body
@@ -208,11 +211,15 @@ function bodyToHtml(body: string): string {
     .map((p) => {
       const lines = p.split('\n')
       if (lines.every((l) => /^-\s+/.test(l))) {
-        return `<ul style="margin:0 0 14px;padding-left:20px;color:#334155;font-size:15px;line-height:1.65;">${lines
-          .map((l) => `<li>${inlineMd(l.replace(/^-\s+/, ''))}</li>`)
-          .join('')}</ul>`
+        const rows = lines
+          .map(
+            (l) =>
+              `<tr><td valign="top" style="padding:5px 10px 5px 0;font-family:${FONT};font-size:15px;font-weight:700;color:${GREEN};">&#10003;</td><td style="padding:5px 0;font-family:${FONT};font-size:15px;line-height:1.6;color:#1e293b;">${inlineMd(l.replace(/^-\s+/, ''))}</td></tr>`,
+          )
+          .join('')
+        return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 16px;background:#f8fafc;border:1px solid #eef1f4;border-radius:8px;"><tr><td style="padding:12px 20px;"><table role="presentation" cellspacing="0" cellpadding="0">${rows}</table></td></tr></table>`
       }
-      return `<p style="margin:0 0 14px;font-size:15px;line-height:1.65;color:#334155;">${inlineMd(p)}</p>`
+      return `<p style="margin:0 0 16px;font-family:${FONT};font-size:15px;line-height:1.65;color:#1e293b;">${inlineMd(p)}</p>`
     })
     .join('')
 }
@@ -225,25 +232,68 @@ function fillName(text: string, name: string): string {
 async function couponBlock(code: string | null): Promise<string> {
   if (!code?.trim()) return ''
   const coupon = await prisma.coupon.findFirst({ where: { code: code.trim(), archivedAt: null } })
-  const label = coupon
-    ? coupon.discountType === 'percent'
-      ? `%${Number(coupon.discountValue)} indirim`
-      : `${Number(coupon.discountValue).toLocaleString('tr-TR')} ₺ indirim`
-    : 'İndirim kodunuz'
-  const until = coupon?.endsAt ? `<div style="margin-top:6px;font-size:12px;color:#64748b;">Son kullanım: ${coupon.endsAt.toLocaleDateString('tr-TR')}</div>` : ''
-  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:6px 0 18px;border:2px dashed #16a34a;border-radius:12px;background:#f0fdf4;">
-    <tr><td align="center" style="padding:16px;">
-      <div style="font-size:13px;font-weight:600;color:#166534;">${escapeMailHtml(label)}</div>
-      <div style="margin-top:6px;font-size:26px;font-weight:800;letter-spacing:0.12em;color:#14532d;">${escapeMailHtml(code.trim())}</div>
-      <div style="margin-top:6px;font-size:12px;color:#166534;">Ödeme sayfasında kupon kodu alanına yazmanız yeterli.</div>${until}
+  const parts: string[] = []
+  if (coupon) {
+    parts.push(
+      coupon.discountType === 'percent'
+        ? `%${Number(coupon.discountValue)} indirim`
+        : `${Number(coupon.discountValue).toLocaleString('tr-TR')} ₺ indirim`,
+    )
+    if (coupon.endsAt) parts.push(`son gün ${coupon.endsAt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', timeZone: 'Europe/Istanbul' })}`)
+  }
+  const sub = parts.length ? parts.join(' · ') : 'Ödeme sayfasında kupon alanına yazın'
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 20px;border:2px dashed ${GREEN};border-radius:8px;background:#f0fdf4;">
+    <tr><td align="center" style="padding:18px;font-family:${FONT};">
+      <div style="font-size:12px;letter-spacing:1px;color:#166534;">İNDİRİM KODUNUZ</div>
+      <div style="margin-top:4px;font-size:28px;font-weight:700;letter-spacing:3px;color:#14532d;">${escapeMailHtml(code.trim())}</div>
+      <div style="margin-top:4px;font-size:13px;color:#166534;">${escapeMailHtml(sub)}</div>
     </td></tr></table>`
 }
 
 function ctaBlock(label: string | null, url: string | null): string {
   if (!label?.trim() || !url?.trim() || !/^https?:\/\//i.test(url.trim())) return ''
-  return `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:8px 0 6px;"><tr><td style="border-radius:8px;background:#16a34a;">
-    <a href="${escapeMailHtml(url.trim())}" style="display:inline-block;padding:12px 22px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeMailHtml(label.trim())}</a>
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 20px;"><tr><td align="center">
+    <table role="presentation" cellspacing="0" cellpadding="0"><tr><td style="border-radius:6px;background:${GREEN};">
+      <a href="${escapeMailHtml(url.trim())}" style="display:inline-block;padding:14px 34px;font-family:${FONT};font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">${escapeMailHtml(label.trim())}</a>
+    </td></tr></table>
   </td></tr></table>`
+}
+
+const KIND_TAG: Record<CampaignKind, { text: string; color: string } | null> = {
+  marketing: null,
+  info: { text: 'BİLGİLENDİRME', color: '#1f3b63' },
+  survey: { text: 'KISA ANKET', color: GREEN },
+}
+
+function campaignDocument(input: {
+  kind: CampaignKind
+  subject: string
+  bodyHtml: string
+  logoUrl: string | null
+  footerHtml: string
+}): string {
+  const logo = input.logoUrl
+    ? `<img src="${escapeMailHtml(input.logoUrl)}" alt="Woontegra" width="150" style="display:block;max-width:150px;height:auto;border:0;outline:none;" />`
+    : `<span style="font-family:${FONT};font-size:30px;font-weight:700;letter-spacing:-0.5px;"><span style="color:${GREEN};">woon</span><span style="color:#1f3b63;">tegra</span></span>`
+  const tag = KIND_TAG[input.kind]
+  const tagHtml = tag
+    ? `<div style="margin:0 0 8px;font-family:${FONT};font-size:12px;letter-spacing:1.5px;font-weight:700;color:${tag.color};">${tag.text}</div>`
+    : ''
+  return `<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeMailHtml(input.subject)}</title></head>
+<body style="margin:0;padding:0;background:#eef1f4;">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#eef1f4;"><tr><td align="center" style="padding:32px 12px;">
+  <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #dfe4ea;border-radius:10px;overflow:hidden;">
+    <tr><td style="height:5px;line-height:5px;font-size:0;background:${GREEN};">&nbsp;</td></tr>
+    <tr><td style="padding:26px 40px 20px;border-bottom:1px solid #eef1f4;">${logo}</td></tr>
+    <tr><td style="padding:32px 40px 12px;">
+      ${tagHtml}<h1 style="margin:0 0 18px;font-family:${FONT};font-size:23px;line-height:1.3;color:#0f172a;">${escapeMailHtml(input.subject)}</h1>
+      ${input.bodyHtml}
+    </td></tr>
+    <tr><td style="padding:20px 40px;background:#f8fafc;border-top:1px solid #eef1f4;">${input.footerHtml}</td></tr>
+  </table>
+</td></tr></table>
+</body></html>`
 }
 
 export async function renderCampaignMail(input: {
@@ -263,12 +313,11 @@ export async function renderCampaignMail(input: {
   const unsub = unsubscribeUrl(input.email)
   const address = String(pub.contactAddress || '').trim()
   const bodyHtml = bodyToHtml(body) + (await couponBlock(input.couponCode)) + ctaBlock(input.ctaLabel, input.ctaUrl)
-  const footerHtml = `<p style="margin:0;font-size:12px;line-height:1.65;color:#64748b;">
+  const footerHtml = `<p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.6;color:#64748b;">
       Woontegra Teknoloji Yazılım ve Dijital Hizmetler Ltd. Şti.${address ? ` · ${escapeMailHtml(address)}` : ''}<br/>
-      Sorularınız için <a href="mailto:info@woontegra.com" style="color:#2563eb;text-decoration:none;">info@woontegra.com</a><br/>
-      Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#2563eb;">abonelikten çıkabilirsiniz</a>.
+      Sorularınız için <a href="mailto:info@woontegra.com" style="color:#15803d;text-decoration:none;">info@woontegra.com</a> · Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#15803d;">abonelikten çıkın</a>.
     </p>`
-  const html = mailWelcomeHtmlDocument({ title: subject, bodyHtml, logoUrl, footerHtml })
+  const html = campaignDocument({ kind: input.kind, subject, bodyHtml, logoUrl, footerHtml })
   const text = `${body}\n\n${input.couponCode ? `Kupon kodu: ${input.couponCode}\n\n` : ''}${
     input.ctaUrl ? `${input.ctaLabel || 'Bağlantı'}: ${input.ctaUrl}\n\n` : ''
   }Abonelikten çıkmak için: ${unsub}`
