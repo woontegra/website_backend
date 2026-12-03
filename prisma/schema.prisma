@@ -1170,6 +1170,16 @@ model DemoRequest {
   @@index([product, createdAt])
 }
 
+/// Call center programına gönderilecek demo talepleri (gönderilince sentAt dolar).
+model CallCenterDemoOutbox {
+  id        String    @id
+  payload   Json
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([sentAt, createdAt])
+}
+
 /// Ticari elektronik ileti (kampanya e-postası) izni. Abonelikten çıkan REVOKED olur.
 model MarketingConsent {
   email       String    @id

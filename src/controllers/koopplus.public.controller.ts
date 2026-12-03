@@ -1,3 +1,4 @@
+import { queueCallCenterDemo } from '../services/callCenter.service'
 import type { Request, Response } from 'express'
 import { getClientIp } from '../lib/clientIp'
 import { postKoopPlusJson } from '../lib/koopplusIntegration'
@@ -117,6 +118,14 @@ export async function createKoopPlusDemoRequest(req: Request, res: Response) {
   } else {
     await saveDemoRequestCopy({
       product: 'koopplus',
+      fullName,
+      email,
+      phone,
+      organization: cooperativeName,
+      city: [city, district].filter(Boolean).join(' / ') || null,
+    })
+    await queueCallCenterDemo({
+      product: 'KoopPlus',
       fullName,
       email,
       phone,

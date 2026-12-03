@@ -1,3 +1,4 @@
+import { queueCallCenterDemo } from '../services/callCenter.service'
 import { Request, Response } from 'express'
 import { muvekkilKasaSaasDemoService } from '../services/muvekkilKasaSaasDemo.service'
 import { presentPublicClientError } from '../lib/publicClientError'
@@ -20,6 +21,16 @@ export async function createMuvekkilKasaDemoRequest(req: Request, res: Response)
       email: readString(body, 'email'),
       barAssociation: readString(body, 'barAssociation'),
       note: readString(body, 'note') || null,
+    })
+    await queueCallCenterDemo({
+      product: 'Müvekkil Kasası',
+      fullName: readString(body, 'fullName'),
+      email: readString(body, 'email').toLowerCase(),
+      phone: readString(body, 'phone') || null,
+      details: [
+        readString(body, 'barAssociation') ? `Baro: ${readString(body, 'barAssociation')}` : '',
+        readString(body, 'note') ? `Not: ${readString(body, 'note')}` : '',
+      ].filter(Boolean).join(' · ') || null,
     })
     return res.status(201).json({
       success: true,

@@ -9,6 +9,9 @@
  *    programına gönderilir; iptal edilenler "iade" olarak bildirilir.
  *    Program kapalıysa bir sonraki turda tekrar denenir.
  *
+ * 4) Demo talepleri: Bilirkişi Hesap, KoopPlus ve Müvekkil Kasası demo formları
+ *    başarılı olunca talep CallCenterDemoOutbox tablosuna yazılır; aynı turda programa gönderilir.
+ *
  * Gerekli ortam değişkenleri (biri eksikse bildirim kapalıdır):
  *   CALLCENTER_WEBHOOK_URL    – programın sipariş adresi
  *   CALLCENTER_WEBHOOK_SECRET – programdaki WEBHOOK_SECRET ile aynı
@@ -181,6 +184,57 @@ async function syncCancelledOrders(cfg: SyncConfig) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 4) Demo talepleri                                                    */
+/* ------------------------------------------------------------------ */
+
+export type CallCenterDemoInput = {
+  product: string
+  fullName: string
+  email: string
+  phone?: string | null
+  organization?: string | null
+  city?: string | null
+  details?: string | null
+}
+
+/** Demo talebini call center için sıraya koyar. Hata olursa sessizce geçer (asıl talebi asla etkilemez). */
+export async function queueCallCenterDemo(input: CallCenterDemoInput): Promise<void> {
+  try {
+    if (!readConfig()) return
+    const payload = {
+      product: input.product.slice(0, 80),
+      fullName: input.fullName.slice(0, 200),
+      email: input.email.slice(0, 200),
+      phone: input.phone ? input.phone.slice(0, 50) : null,
+      organization: input.organization ? input.organization.slice(0, 200) : null,
+      city: input.city ? input.city.slice(0, 100) : null,
+      details: input.details ? input.details.slice(0, 4000) : null,
+      requestedAt: new Date().toISOString(),
+    }
+    await prisma.$executeRaw`
+      INSERT INTO "CallCenterDemoOutbox" ("id", "payload", "createdAt")
+      VALUES (${crypto.randomUUID()}, ${JSON.stringify(payload)}::jsonb, NOW())
+    `
+  } catch (err) {
+    console.error('[callcenter] demo talebi sıraya alınamadı (talep etkilenmedi)', err)
+  }
+}
+
+async function syncDemoRequests(cfg: SyncConfig) {
+  const rows = await prisma.$queryRaw<{ id: string; payload: Record<string, unknown> }[]>`
+    SELECT "id", "payload" FROM "CallCenterDemoOutbox"
+    WHERE "sentAt" IS NULL AND "createdAt" >= ${cfg.from}
+    ORDER BY "createdAt" ASC
+    LIMIT ${BATCH}
+  `
+  for (const r of rows) {
+    const ok = await postSigned(cfg, { ...r.payload, event: 'demo.requested', demoId: r.id })
+    if (!ok) return
+    await prisma.$executeRaw`UPDATE "CallCenterDemoOutbox" SET "sentAt" = NOW() WHERE "id" = ${r.id}`
+  }
+}
+
 let running = false
 
 async function syncOnce() {
@@ -190,6 +244,7 @@ async function syncOnce() {
   try {
     await syncPaidOrders(cfg)
     await syncCancelledOrders(cfg)
+    await syncDemoRequests(cfg)
   } catch (err) {
     console.error('[callcenter] senkron hatası (sonra tekrar denenecek)', err)
   } finally {

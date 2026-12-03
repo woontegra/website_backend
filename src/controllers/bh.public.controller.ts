@@ -1,3 +1,4 @@
+import { queueCallCenterDemo } from '../services/callCenter.service'
 import type { Request, Response } from 'express'
 import '../types/express-request-customer'
 import {
@@ -274,6 +275,7 @@ export async function postBhDemoRequest(req: Request, res: Response) {
     cookie: req.headers.cookie,
     timeoutMs: 45_000,
   })
+  if (result.ok) await queueBhDemoForCallCenter(guard.cleanBody)
   return sendUpstream(res, result)
 }
 
@@ -806,4 +808,27 @@ export async function postBhRenewalQuote(req: Request, res: Response) {
     timeoutMs: 20_000,
   })
   return sendUpstream(res, result)
+}
+
+/** Bilirkişi Hesap demo talebini call center programına iletir (hata olursa talep etkilenmez). */
+async function queueBhDemoForCallCenter(body: Record<string, unknown>) {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+  const areas = Array.isArray(body.expertiseAreas)
+    ? (body.expertiseAreas as unknown[])
+        .map((a) => (a && typeof a === 'object' ? text((a as { name?: unknown }).name) : ''))
+        .filter(Boolean)
+    : []
+  const details = [
+    text(body.professionGroup) ? `Meslek: ${text(body.professionGroup)}` : '',
+    body.isExpertWitness === true ? 'Bilirkişi: evet' : body.isExpertWitness === false ? 'Bilirkişi: hayır' : '',
+    areas.length ? `Uzmanlık: ${areas.join(', ')}` : '',
+  ].filter(Boolean).join(' · ')
+  await queueCallCenterDemo({
+    product: 'Bilirkişi Hesap',
+    fullName: text(body.name) || text(body.fullName) || text(body.email),
+    email: text(body.email).toLowerCase(),
+    phone: text(body.phone) || null,
+    organization: text(body.company) || null,
+    details: details || null,
+  })
 }
