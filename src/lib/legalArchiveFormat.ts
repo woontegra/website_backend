@@ -34,7 +34,7 @@ export function formatPdfProductPlanLabel(productType?: ProductType | string | n
     return 'Yıllık Abonelik'
   }
   if (type === ProductType.DOWNLOAD || type === 'DOWNLOAD') {
-    return 'Ömür Boyu Lisans'
+    return 'Yıllık Lisans (1 yıl)'
   }
   return ''
 }

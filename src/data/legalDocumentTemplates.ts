@@ -20,7 +20,7 @@ ${SELLER_BLOCK}
 <p>Sepette yer alan kalemler; masaüstü yazılım (indirilebilir kurulum dosyası ve lisans) ve/veya web tabanlı yazılım hizmeti (SaaS abonelik) niteliğindedir. Ürün adı, tipi ve plan bilgisi yukarıdaki listede gösterilir.</p>
 <h2>4. Ürün tipi ve plan</h2>
 <ul>
-<li><strong>Masaüstü (indirilebilir):</strong> İndirilebilir masaüstü yazılım; kurulum dosyası ve lisans anahtarı ile kullanım; plan: <strong>Ömür Boyu Lisans</strong> (süreli güncelleme/destek koşulları sözleşmede belirtilir).</li>
+<li><strong>Masaüstü (indirilebilir):</strong> İndirilebilir masaüstü yazılım; kurulum dosyası ve lisans anahtarı ile kullanım; plan: <strong>Yıllık Lisans</strong> — <strong>1 yıl kullanım hakkı</strong>; süre bitiminde lisans otomatik yenilenmez.</li>
 <li><strong>Web tabanlı SaaS aboneliği (dijital hizmet):</strong> İnternet üzerinden erişilen web tabanlı yazılım; plan: <strong>Yıllık Abonelik</strong> — <strong>1 yıl kullanım hakkı</strong>.</li>
 </ul>
 <h2>5. Toplam fiyat ve ödeme bilgisi</h2>
@@ -132,8 +132,8 @@ ${SELLER_BLOCK}
 <h2>4. Ürün / lisans bilgileri</h2>
 <p><strong>Sipariş no:</strong> {{orderNo}}</p>
 {{productList}}
-<h2>5. Ömür boyu kullanım hakkının kapsamı</h2>
-<p>Lisans Alan, satın aldığı yazılımı <strong>ömür boyu kullanım</strong> lisansı kapsamında, kişisel veya kurumsal iç işlerinde, siparişte belirtilen cihaz/adet sınırı içinde kullanabilir. “Ömür boyu” ifadesi; Lisans Veren’in ticari faaliyetini sürdürdüğü sürece ve yazılımın desteklenebilir teknik ortamda kalması koşuluyla geçerlidir. Güncelleme ve destek kapsamı aşağıda belirtilmiştir.</p>
+<h2>5. Lisans süresi ve kullanım hakkının kapsamı</h2>
+<p>Lisans Alan, satın aldığı yazılımı siparişte belirtilen <strong>lisans süresi (1 yıl)</strong> boyunca, kişisel veya kurumsal iç işlerinde, siparişte belirtilen cihaz/adet sınırı içinde kullanabilir. Lisans süresi ödeme onayıyla başlar; süre bitiminde lisans otomatik yenilenmez, kullanıma devam edilmesi için lisansın yenilenmesi gerekir. Güncelleme ve destek kapsamı aşağıda belirtilmiştir.</p>
 <h2>6. Lisansın devredilemezliği</h2>
 <p>Lisans kişiseldir; üçüncü kişilere devredilemez, kiralanamaz veya alt lisanslanamaz. Şirket unvanı değişikliği gibi istisnalar yazılı bildirim ile değerlendirilir.</p>
 <h2>7. Kurulum dosyası / dijital teslimat</h2>
