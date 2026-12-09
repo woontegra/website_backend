@@ -95,10 +95,10 @@ export function verifyUnsubscribe(encodedEmail: string, token: string): string |
 
 /* ------------------------------------------------------------- alıcı listesi */
 
-async function fetchBhDemoContacts(): Promise<{ email: string; name: string; createdAt: string | null }[]> {
+async function fetchBhDemoContacts(): Promise<{ email: string; name: string; phone: string; createdAt: string | null }[]> {
   const auth = await getBhAdminAuthorization()
   if (!auth.ok) return []
-  const out: { email: string; name: string; createdAt: string | null }[] = []
+  const out: { email: string; name: string; phone: string; createdAt: string | null }[] = []
   for (let page = 1; page <= 20; page += 1) {
     const r = await bhUpstreamFetch('GET', `/api/admin/demo-requests?page=${page}&limit=100`, undefined, {
       authorization: auth.authorization,
@@ -113,12 +113,92 @@ async function fetchBhDemoContacts(): Promise<{ email: string; name: string; cre
       out.push({
         email,
         name: String(raw.fullName ?? raw.name ?? raw.adSoyad ?? '').trim(),
+        phone: String(raw.phone ?? raw.telefon ?? '').trim(),
         createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
       })
     }
     if (items.length < 100) break
   }
   return out
+}
+
+/* ------------------------------------------------------- ileti onayları listesi */
+
+export type ConsentRecord = {
+  email: string
+  name: string
+  phone: string
+  status: string
+  source: string
+  consentText: string
+  ip: string
+  grantedAt: string | null
+  revokedAt: string | null
+}
+
+const CONSENT_SOURCE_LABEL: Record<string, string> = {
+  demo_bh: 'Bilirkişi Hesap demo',
+  demo_koopplus: 'KoopPlus demo',
+  demo_mk: 'Müvekkil Kasası demo',
+  register: 'Site üyeliği',
+  'abonelikten-cik': 'Abonelikten çıkış',
+}
+
+/** Ticari ileti onayı kayıtları (onay veren ve geri alan herkes), ad ve telefonla birlikte. */
+export async function listConsentRecords(): Promise<ConsentRecord[]> {
+  const rows = await prisma.$queryRaw<
+    {
+      email: string
+      status: string
+      source: string | null
+      consentText: string | null
+      ip: string | null
+      grantedAt: Date | null
+      revokedAt: Date | null
+    }[]
+  >`SELECT "email", "status", "source", "consentText", "ip", "grantedAt", "revokedAt" FROM "MarketingConsent"`
+  if (rows.length === 0) return []
+
+  const info = new Map<string, { name: string; phone: string }>()
+  const put = (email: unknown, name: unknown, phone: unknown) => {
+    const e = normEmail(email)
+    if (!e) return
+    const cur = info.get(e) ?? { name: '', phone: '' }
+    if (!cur.name && name) cur.name = String(name).trim()
+    if (!cur.phone && phone) cur.phone = String(phone).trim()
+    info.set(e, cur)
+  }
+
+  const [customers, demos, orders, bhDemos] = await Promise.all([
+    prisma.customer.findMany({ select: { name: true, email: true, phone: true } }),
+    prisma.$queryRaw<{ fullName: string; email: string; phone: string | null }[]>`
+      SELECT "fullName", "email", "phone" FROM "DemoRequest"
+    `.catch(() => [] as { fullName: string; email: string; phone: string | null }[]),
+    prisma.order.findMany({ select: { customerEmail: true, customerName: true, customerPhone: true } }),
+    fetchBhDemoContacts().catch(() => []),
+  ])
+  for (const d of bhDemos) put(d.email, d.name, d.phone)
+  for (const d of demos) put(d.email, d.fullName, d.phone)
+  for (const c of customers) put(c.email, c.name, c.phone)
+  for (const o of orders) put(o.customerEmail, o.customerName, o.customerPhone)
+
+  return rows
+    .map((r) => {
+      const x = info.get(normEmail(r.email))
+      const src = r.source ?? ''
+      return {
+        email: r.email,
+        name: x?.name ?? '',
+        phone: x?.phone ?? '',
+        status: r.status,
+        source: CONSENT_SOURCE_LABEL[src] ?? src,
+        consentText: r.consentText ?? '',
+        ip: r.ip ?? '',
+        grantedAt: r.grantedAt ? r.grantedAt.toISOString() : null,
+        revokedAt: r.revokedAt ? r.revokedAt.toISOString() : null,
+      }
+    })
+    .sort((a, b) => (b.grantedAt ?? '').localeCompare(a.grantedAt ?? ''))
 }
 
 export async function listContacts(): Promise<Contact[]> {

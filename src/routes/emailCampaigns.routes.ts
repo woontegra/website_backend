@@ -8,6 +8,7 @@ import {
   createCampaign,
   grantMarketingConsent,
   listCampaigns,
+  listConsentRecords,
   listContacts,
   renderCampaignMail,
   revokeMarketingConsent,
@@ -80,6 +81,14 @@ emailCampaignsRoutes.get('/admin/email/contacts', ...admin, async (_req: Request
     return res.json({ success: true, data: { contacts, audiences } })
   } catch (err) {
     return fail(res, err, 'Alıcı listesi alınamadı')
+  }
+})
+
+emailCampaignsRoutes.get('/admin/email/consents', ...admin, async (_req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await listConsentRecords() })
+  } catch (err) {
+    return fail(res, err, 'İleti onayları alınamadı')
   }
 })
 
