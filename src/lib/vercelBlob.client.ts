@@ -24,8 +24,13 @@ function readTokenFromEnv(): { token: string; envKey: string } | null {
   return null
 }
 
+/** MEDIA_STORAGE=disk: website medyası sunucunun kendi diskine (public/uploads) yazılır, Vercel Blob kullanılmaz. */
+export function isDiskMediaStorage(): boolean {
+  return process.env.MEDIA_STORAGE?.trim().toLowerCase() === 'disk'
+}
+
 export function getVercelBlobConfigStatus(): VercelBlobConfigStatus {
-  const resolved = readTokenFromEnv()
+  const resolved = isDiskMediaStorage() ? null : readTokenFromEnv()
   return {
     configured: Boolean(resolved),
     tokenPresent: Boolean(resolved),
@@ -38,6 +43,7 @@ export function isVercelBlobConfigured(): boolean {
 }
 
 export function assertVercelBlobConfigured(): void {
+  if (isDiskMediaStorage()) return
   if (!isVercelBlobConfigured()) {
     throw new Error(
       `${BLOB_READ_WRITE_TOKEN_ENV} tanımlı değil. Website medya yüklemesi için Railway/Vercel ortamına Blob Read/Write token ekleyin (Vercel Dashboard → Storage → Blob).`,

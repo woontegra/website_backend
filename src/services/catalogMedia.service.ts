@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto'
 import { CatalogMediaFileType, MediaStorageProvider, Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { isR2PublicUploadConfigured, getR2ConfigStatus, assertR2PublicUploadConfigured } from '../lib/r2.client'
-import { isVercelBlobConfigured, assertVercelBlobConfigured, VERCEL_BLOB_BUCKET_MARKER, getVercelBlobConfigStatus } from '../lib/vercelBlob.client'
+import { isVercelBlobConfigured, assertVercelBlobConfigured, VERCEL_BLOB_BUCKET_MARKER, getVercelBlobConfigStatus, isDiskMediaStorage } from '../lib/vercelBlob.client'
 import {
   buildWebsiteMediaBlobPath,
   deleteWebsiteMediaBlob,
@@ -392,6 +392,11 @@ export const catalogMediaService = {
         file.mimetype === catalogVideoContentType(file.mimetype, rawOriginal)
           ? file
           : { ...file, mimetype: catalogVideoContentType(file.mimetype, rawOriginal) }
+      if (!blobStatus.configured && isDiskMediaStorage()) {
+        const row = await persistUploadToDisk(videoFile, id, fileName, displayOriginalName, 'DOCUMENT')
+        console.info('[catalogMedia] upload', { fileType: 'DOCUMENT', folder: mediaFolder, storage: 'local-disk', video: true })
+        return row
+      }
       const row = await persistUploadToVercelBlob(
         videoFile,
         id,
