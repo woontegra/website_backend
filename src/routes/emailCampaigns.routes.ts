@@ -6,13 +6,19 @@ import {
   AUDIENCES,
   cancelCampaign,
   createCampaign,
+  getCampaignReport,
   grantMarketingConsent,
   listCampaigns,
   listConsentRecords,
   listContacts,
+  recordClick,
+  recordDownload,
+  recordOpen,
   renderCampaignMail,
   revokeMarketingConsent,
+  sanitizeDocuments,
   selectRecipients,
+  verifyClickSignature,
   verifyUnsubscribe,
   type CampaignKind,
 } from '../services/emailCampaigns.service'
@@ -37,6 +43,7 @@ function readCampaignBody(req: Request) {
     ctaUrl: String(b.ctaUrl ?? '').trim() || null,
     audience: String(b.audience ?? 'consented'),
     onlyConsented: b.onlyConsented !== false,
+    documents: sanitizeDocuments(b.documents),
   }
 }
 
@@ -66,6 +73,40 @@ emailCampaignsRoutes.post('/public/unsubscribe', async (req: Request, res: Respo
   } catch (err) {
     return fail(res, err, 'İşlem yapılamadı')
   }
+})
+
+/* Herkese açık: e-posta takibi (açılma görseli, tıklama ve doküman indirme yönlendirmesi) */
+const PIXEL_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+
+emailCampaignsRoutes.get('/m/o/:file', async (req: Request, res: Response) => {
+  const token = String(req.params.file ?? '').replace(/\.gif$/i, '')
+  recordOpen(token).catch((err) => console.error('[email-track] open', err))
+  res.setHeader('Content-Type', 'image/gif')
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+  return res.end(PIXEL_GIF)
+})
+
+emailCampaignsRoutes.get('/m/c/:token', async (req: Request, res: Response) => {
+  const token = String(req.params.token ?? '')
+  const url = String(req.query.u ?? '')
+  const sig = String(req.query.s ?? '')
+  if (!verifyClickSignature(token, url, sig)) return res.redirect(302, 'https://www.woontegra.com/')
+  try {
+    await recordClick(token, url)
+  } catch (err) {
+    console.error('[email-track] click', err)
+  }
+  return res.redirect(302, url)
+})
+
+emailCampaignsRoutes.get('/m/d/:token/:index', async (req: Request, res: Response) => {
+  try {
+    const target = await recordDownload(String(req.params.token ?? ''), Number.parseInt(String(req.params.index), 10))
+    if (target) return res.redirect(302, target)
+  } catch (err) {
+    console.error('[email-track] download', err)
+  }
+  return res.status(404).send('Doküman bulunamadı.')
 })
 
 /* Panel */
@@ -109,6 +150,14 @@ emailCampaignsRoutes.post('/admin/email/campaigns', ...admin, async (req: Reques
     return res.json({ success: true, data: await createCampaign(input) })
   } catch (err) {
     return fail(res, err, 'Kampanya başlatılamadı')
+  }
+})
+
+emailCampaignsRoutes.get('/admin/email/campaigns/:id/report', ...admin, async (req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await getCampaignReport(String(req.params.id)) })
+  } catch (err) {
+    return fail(res, err, 'Rapor alınamadı')
   }
 })
 

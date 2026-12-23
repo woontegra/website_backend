@@ -1209,6 +1209,8 @@ model EmailCampaign {
   failedCount   Int       @default(0)
   createdAt     DateTime  @default(now())
   finishedAt    DateTime?
+  /// JSON: [{ label, url }] — e-postada indirilecek dokümanlar
+  documents     String?
 }
 
 model EmailCampaignRecipient {
@@ -1219,7 +1221,27 @@ model EmailCampaignRecipient {
   status     String
   error      String?
   sentAt     DateTime?
+  /// Açılma / tıklama takibi için kişiye özel anahtar
+  token         String?   @unique
+  openedAt      DateTime?
+  openCount     Int       @default(0)
+  clickedAt     DateTime?
+  clickCount    Int       @default(0)
+  downloadedAt  DateTime?
+  downloadCount Int       @default(0)
 
   @@unique([campaignId, email])
   @@index([status])
+}
+
+/// E-posta açılma / tıklama / doküman indirme kayıtları.
+model EmailTrackingEvent {
+  id          String   @id
+  campaignId  String
+  recipientId String
+  type        String
+  target      String?
+  createdAt   DateTime @default(now())
+
+  @@index([campaignId, type])
 }

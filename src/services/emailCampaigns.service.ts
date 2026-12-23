@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { prisma } from '../lib/prisma'
 import { escapeMailHtml } from '../lib/mailHtmlLayout'
 import { pickPublicSiteOrigin } from '../lib/mailDeliveryUrl'
@@ -385,6 +385,9 @@ export async function renderCampaignMail(input: {
   ctaUrl: string | null
   name: string
   email: string
+  documents?: CampaignDocument[]
+  /** Kişiye özel takip anahtarı; yoksa (önizleme / test) bağlantılar takipsiz kalır. */
+  token?: string | null
 }) {
   const subject = fillName(input.subject, input.name)
   const body = fillName(input.body, input.name)
@@ -392,15 +395,22 @@ export async function renderCampaignMail(input: {
   const logoUrl = await mailService.getMailLogoUrl()
   const unsub = unsubscribeUrl(input.email)
   const address = String(pub.contactAddress || '').trim()
-  const bodyHtml = bodyToHtml(body) + (await couponBlock(input.couponCode)) + ctaBlock(input.ctaLabel, input.ctaUrl)
+  const docs = input.documents ?? []
+  const bodyHtml =
+    bodyToHtml(body) +
+    (await couponBlock(input.couponCode)) +
+    ctaBlock(input.ctaLabel, input.ctaUrl) +
+    documentsBlock(docs, input.token ?? null)
   const footerHtml = `<p style="margin:0;font-family:${FONT};font-size:12px;line-height:1.6;color:#64748b;">
       Woontegra Teknoloji Yazılım ve Dijital Hizmetler Ltd. Şti.${address ? ` · ${escapeMailHtml(address)}` : ''}<br/>
-      Sorularınız için <a href="mailto:info@woontegra.com" style="color:#15803d;text-decoration:none;">info@woontegra.com</a> · Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#15803d;">abonelikten çıkın</a>.
+      Sorularınız için <a href="mailto:${CAMPAIGN_FROM_EMAIL}" style="color:#15803d;text-decoration:none;">${CAMPAIGN_FROM_EMAIL}</a> · Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#15803d;">abonelikten çıkın</a>.
     </p>`
-  const html = campaignDocument({ kind: input.kind, subject, bodyHtml, logoUrl, footerHtml })
+  const rawHtml = campaignDocument({ kind: input.kind, subject, bodyHtml, logoUrl, footerHtml })
+  const html = input.token ? applyTracking(rawHtml, input.token, unsub) : rawHtml
+  const docText = docs.map((d) => `${d.label}: ${absoluteUrl(d.url)}`).join('\n')
   const text = `${body}\n\n${input.couponCode ? `Kupon kodu: ${input.couponCode}\n\n` : ''}${
     input.ctaUrl ? `${input.ctaLabel || 'Bağlantı'}: ${input.ctaUrl}\n\n` : ''
-  }Abonelikten çıkmak için: ${unsub}`
+  }${docText ? `${docText}\n\n` : ''}Abonelikten çıkmak için: ${unsub}`
   return {
     subject,
     html,
@@ -420,6 +430,7 @@ export type CampaignInput = {
   ctaUrl?: string | null
   audience: string
   onlyConsented: boolean
+  documents?: CampaignDocument[]
 }
 
 export function selectRecipients(contacts: Contact[], audience: string, onlyConsented: boolean) {
@@ -437,14 +448,15 @@ export async function createCampaign(input: CampaignInput) {
   }
   const id = randomUUID()
   await prisma.$executeRaw`
-    INSERT INTO "EmailCampaign" ("id", "kind", "subject", "body", "couponCode", "ctaLabel", "ctaUrl", "audience", "onlyConsented", "status", "totalCount", "createdAt")
+    INSERT INTO "EmailCampaign" ("id", "kind", "subject", "body", "couponCode", "ctaLabel", "ctaUrl", "audience", "onlyConsented", "status", "totalCount", "createdAt", "documents")
     VALUES (${id}, ${input.kind}, ${input.subject.slice(0, 300)}, ${input.body.slice(0, 20000)}, ${input.couponCode || null},
-            ${input.ctaLabel || null}, ${input.ctaUrl || null}, ${input.audience}, ${input.onlyConsented}, 'sending', ${recipients.length}, NOW())
+            ${input.ctaLabel || null}, ${input.ctaUrl || null}, ${input.audience}, ${input.onlyConsented}, 'sending', ${recipients.length}, NOW(),
+            ${input.documents?.length ? JSON.stringify(input.documents) : null})
   `
   for (const r of recipients) {
     await prisma.$executeRaw`
-      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status")
-      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending')
+      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status", "token")
+      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending', ${randomBytes(18).toString('base64url')})
       ON CONFLICT ("campaignId", "email") DO NOTHING
     `
   }
@@ -467,16 +479,244 @@ export async function listCampaigns() {
       failedCount: number
       createdAt: Date
       finishedAt: Date | null
+      openedCount: number
+      clickedCount: number
+      downloadedCount: number
     }[]
   >`
-    SELECT "id", "kind", "subject", "audience", "onlyConsented", "couponCode", "status", "totalCount", "sentCount", "failedCount", "createdAt", "finishedAt"
-    FROM "EmailCampaign" ORDER BY "createdAt" DESC LIMIT 200
+    SELECT c."id", c."kind", c."subject", c."audience", c."onlyConsented", c."couponCode", c."status", c."totalCount", c."sentCount", c."failedCount",
+           c."createdAt", c."finishedAt",
+           (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."openedAt" IS NOT NULL) AS "openedCount",
+           (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."clickedAt" IS NOT NULL) AS "clickedCount",
+           (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."downloadedAt" IS NOT NULL) AS "downloadedCount"
+    FROM "EmailCampaign" c ORDER BY c."createdAt" DESC LIMIT 200
   `
 }
 
 export async function cancelCampaign(id: string) {
   await prisma.$executeRaw`UPDATE "EmailCampaignRecipient" SET "status" = 'skipped' WHERE "campaignId" = ${id} AND "status" = 'pending'`
   await prisma.$executeRaw`UPDATE "EmailCampaign" SET "status" = 'cancelled', "finishedAt" = NOW() WHERE "id" = ${id} AND "status" = 'sending'`
+}
+
+/* ------------------------------------------------- takip (açılma / tıklama) */
+
+/** Toplu e-postaların gönderen adresi (info@ hesabındaki takma ad). */
+export const CAMPAIGN_FROM_EMAIL = (process.env.CAMPAIGN_FROM_EMAIL || 'bilgi@woontegra.com').trim()
+
+export type CampaignDocument = { label: string; url: string }
+
+/** Panelden gelen doküman listesini temizler: en fazla 5, yalnız https veya /uploads/ bağlantıları. */
+export function sanitizeDocuments(raw: unknown): CampaignDocument[] {
+  if (!Array.isArray(raw)) return []
+  const out: CampaignDocument[] = []
+  for (const item of raw) {
+    const o = (item ?? {}) as Record<string, unknown>
+    const url = String(o.url ?? '').trim()
+    const label = String(o.label ?? '').trim().slice(0, 120)
+    if (!url || !(/^https:\/\//i.test(url) || url.startsWith('/uploads/'))) continue
+    out.push({ label: label || 'Doküman', url: url.slice(0, 1000) })
+    if (out.length >= 5) break
+  }
+  return out
+}
+
+export function parseDocuments(json: string | null | undefined): CampaignDocument[] {
+  if (!json) return []
+  try {
+    return sanitizeDocuments(JSON.parse(json))
+  } catch {
+    return []
+  }
+}
+
+function siteOrigin(): string {
+  return pickPublicSiteOrigin() || 'https://www.woontegra.com'
+}
+
+/** /uploads/... gibi göreli adresleri site adresiyle tamamlar. */
+function absoluteUrl(url: string): string {
+  return url.startsWith('/') ? `${siteOrigin()}${url}` : url
+}
+
+/** Takip bağlantıları site adresinden gider (site /api isteklerini sunucuya iletir); alıcı tanıdık bir alan adı görür. */
+function trackingOrigin(): string {
+  return siteOrigin()
+}
+
+function clickSignature(token: string, url: string): string {
+  return createHmac('sha256', unsubscribeSecret()).update(`click|${token}|${url}`).digest('hex').slice(0, 20)
+}
+
+export function verifyClickSignature(token: string, url: string, sig: string): boolean {
+  return /^https?:\/\//i.test(url) && clickSignature(token, url) === sig
+}
+
+function trackedClickUrl(token: string, url: string): string {
+  return `${trackingOrigin()}/api/m/c/${token}?u=${encodeURIComponent(url)}&s=${clickSignature(token, url)}`
+}
+
+function documentHref(token: string | null, index: number, url: string): string {
+  return token ? `${trackingOrigin()}/api/m/d/${token}/${index}` : absoluteUrl(url)
+}
+
+function documentsBlock(docs: CampaignDocument[], token: string | null): string {
+  if (!docs.length) return ''
+  const rows = docs
+    .map(
+      (d, i) => `<tr><td style="padding:10px 16px;border-top:${i ? '1px solid #eef1f4' : '0'};font-family:${FONT};font-size:14px;color:#1e293b;">
+        <span style="display:inline-block;margin-right:8px;padding:2px 6px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-size:10px;font-weight:700;">PDF</span>${escapeMailHtml(d.label)}
+      </td><td align="right" style="padding:10px 16px;border-top:${i ? '1px solid #eef1f4' : '0'};">
+        <a href="${escapeMailHtml(documentHref(token, i, d.url))}" data-doc="1" style="font-family:${FONT};font-size:13px;font-weight:700;color:${GREEN};text-decoration:none;">İndir &rarr;</a>
+      </td></tr>`,
+    )
+    .join('')
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:4px 0 20px;border:1px solid #dfe4ea;border-radius:8px;">${rows}</table>`
+}
+
+function decodeHtmlAttr(v: string): string {
+  return v.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+}
+
+/** Bağlantıları tıklama takibinden geçirir ve görünmez açılma görselini ekler. Abonelikten çık ve doküman bağlantıları olduğu gibi kalır. */
+function applyTracking(html: string, token: string, unsub: string): string {
+  const withLinks = html.replace(/<a\s([^>]*?)href="([^"]+)"([^>]*)>/gi, (whole, pre: string, href: string, post: string) => {
+    if (/data-doc="1"/.test(pre + post)) return whole
+    const url = decodeHtmlAttr(href)
+    if (!/^https?:\/\//i.test(url) || url === unsub) return whole
+    return `<a ${pre}href="${escapeMailHtml(trackedClickUrl(token, url))}"${post}>`
+  })
+  const pixel = `<img src="${escapeMailHtml(`${trackingOrigin()}/api/m/o/${token}.gif`)}" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0;" />`
+  return withLinks.replace('</body>', `${pixel}</body>`)
+}
+
+async function findRecipientByToken(token: string) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return null
+  const rows = await prisma.$queryRaw<{ id: string; campaignId: string; documents: string | null }[]>`
+    SELECT r."id", r."campaignId", c."documents" FROM "EmailCampaignRecipient" r
+    JOIN "EmailCampaign" c ON c."id" = r."campaignId"
+    WHERE r."token" = ${token} LIMIT 1
+  `
+  return rows[0] ?? null
+}
+
+async function logEvent(campaignId: string, recipientId: string, type: string, target: string | null) {
+  await prisma.$executeRaw`
+    INSERT INTO "EmailTrackingEvent" ("id", "campaignId", "recipientId", "type", "target", "createdAt")
+    VALUES (${randomUUID()}, ${campaignId}, ${recipientId}, ${type}, ${target ? target.slice(0, 1000) : null}, NOW())
+  `
+}
+
+export async function recordOpen(token: string): Promise<void> {
+  const r = await findRecipientByToken(token)
+  if (!r) return
+  await prisma.$executeRaw`
+    UPDATE "EmailCampaignRecipient" SET "openCount" = "openCount" + 1, "openedAt" = COALESCE("openedAt", NOW()) WHERE "id" = ${r.id}
+  `
+  await logEvent(r.campaignId, r.id, 'open', null)
+}
+
+export async function recordClick(token: string, url: string): Promise<void> {
+  const r = await findRecipientByToken(token)
+  if (!r) return
+  // Tıklayan e-postayı açmış demektir (görseller kapalı olsa bile).
+  await prisma.$executeRaw`
+    UPDATE "EmailCampaignRecipient" SET "clickCount" = "clickCount" + 1, "clickedAt" = COALESCE("clickedAt", NOW()),
+      "openedAt" = COALESCE("openedAt", NOW()) WHERE "id" = ${r.id}
+  `
+  await logEvent(r.campaignId, r.id, 'click', url)
+}
+
+/** Doküman indirmeyi kaydeder ve dokümanın gerçek adresini döner. */
+export async function recordDownload(token: string, index: number): Promise<string | null> {
+  const r = await findRecipientByToken(token)
+  if (!r) return null
+  const doc = parseDocuments(r.documents)[index]
+  if (!doc) return null
+  await prisma.$executeRaw`
+    UPDATE "EmailCampaignRecipient" SET "downloadCount" = "downloadCount" + 1, "downloadedAt" = COALESCE("downloadedAt", NOW()),
+      "openedAt" = COALESCE("openedAt", NOW()) WHERE "id" = ${r.id}
+  `
+  await logEvent(r.campaignId, r.id, 'download', doc.label)
+  return absoluteUrl(doc.url)
+}
+
+export async function getCampaignReport(id: string) {
+  const campaigns = await prisma.$queryRaw<
+    {
+      id: string
+      kind: string
+      subject: string
+      audience: string
+      status: string
+      totalCount: number
+      sentCount: number
+      failedCount: number
+      createdAt: Date
+      finishedAt: Date | null
+      documents: string | null
+    }[]
+  >`
+    SELECT "id", "kind", "subject", "audience", "status", "totalCount", "sentCount", "failedCount", "createdAt", "finishedAt", "documents"
+    FROM "EmailCampaign" WHERE "id" = ${id}
+  `
+  const c = campaigns[0]
+  if (!c) {
+    const err = new Error('Kampanya bulunamadı') as Error & { status: number }
+    err.status = 404
+    throw err
+  }
+  const recipients = await prisma.$queryRaw<
+    {
+      email: string
+      name: string | null
+      status: string
+      error: string | null
+      sentAt: Date | null
+      openedAt: Date | null
+      openCount: number
+      clickedAt: Date | null
+      clickCount: number
+      downloadedAt: Date | null
+      downloadCount: number
+      unsubscribed: boolean
+    }[]
+  >`
+    SELECT r."email", r."name", r."status", r."error", r."sentAt", r."openedAt", r."openCount", r."clickedAt", r."clickCount",
+           r."downloadedAt", r."downloadCount",
+           EXISTS (SELECT 1 FROM "MarketingConsent" m WHERE m."email" = r."email" AND m."status" = 'revoked' AND m."revokedAt" >= ${c.createdAt}) AS "unsubscribed"
+    FROM "EmailCampaignRecipient" r WHERE r."campaignId" = ${id}
+    ORDER BY r."openedAt" DESC NULLS LAST, r."email" ASC
+  `
+  const links = await prisma.$queryRaw<{ target: string; clicks: number; people: number }[]>`
+    SELECT "target", COUNT(*)::int AS clicks, COUNT(DISTINCT "recipientId")::int AS people
+    FROM "EmailTrackingEvent" WHERE "campaignId" = ${id} AND "type" = 'click' AND "target" IS NOT NULL
+    GROUP BY "target" ORDER BY people DESC
+  `
+  const downloads = await prisma.$queryRaw<{ target: string; downloads: number; people: number }[]>`
+    SELECT "target", COUNT(*)::int AS downloads, COUNT(DISTINCT "recipientId")::int AS people
+    FROM "EmailTrackingEvent" WHERE "campaignId" = ${id} AND "type" = 'download' AND "target" IS NOT NULL
+    GROUP BY "target"
+  `
+  const docs = parseDocuments(c.documents).map((d) => {
+    const hit = downloads.find((x) => x.target === d.label)
+    return { label: d.label, url: absoluteUrl(d.url), downloads: hit?.downloads ?? 0, people: hit?.people ?? 0 }
+  })
+  const count = (f: (r: (typeof recipients)[number]) => boolean) => recipients.filter(f).length
+  return {
+    campaign: { ...c, documents: undefined },
+    totals: {
+      total: recipients.length,
+      sent: count((r) => r.status === 'sent'),
+      failed: count((r) => r.status === 'failed'),
+      opened: count((r) => !!r.openedAt),
+      clicked: count((r) => !!r.clickedAt),
+      downloaded: count((r) => !!r.downloadedAt),
+      unsubscribed: count((r) => r.unsubscribed),
+    },
+    recipients,
+    links,
+    documents: docs,
+  }
 }
 
 /* ----------------------------------------------------- gönderim kuyruğu */
@@ -498,6 +738,8 @@ async function sendNext(): Promise<boolean> {
       couponCode: string | null
       ctaLabel: string | null
       ctaUrl: string | null
+      token: string | null
+      documents: string | null
     }[]
   >`
     WITH next AS (
@@ -510,9 +752,9 @@ async function sendNext(): Promise<boolean> {
         LIMIT 1
         FOR UPDATE OF r SKIP LOCKED
       )
-      RETURNING "id", "email", "name", "campaignId"
+      RETURNING "id", "email", "name", "campaignId", "token"
     )
-    SELECT next."id" AS rid, next."email", next."name", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl"
+    SELECT next."id" AS rid, next."email", next."name", next."token", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents"
     FROM next JOIN "EmailCampaign" c ON c."id" = next."campaignId"
   `
   const row = rows[0]
@@ -543,6 +785,8 @@ async function sendNext(): Promise<boolean> {
       ctaUrl: row.ctaUrl,
       name: row.name ?? '',
       email: row.email,
+      documents: parseDocuments(row.documents),
+      token: row.token,
     })
     await mailService.sendCampaignMail({ to: row.email, ...mail })
     await prisma.$executeRaw`UPDATE "EmailCampaignRecipient" SET "status" = 'sent', "sentAt" = NOW() WHERE "id" = ${row.rid}`

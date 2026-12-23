@@ -501,7 +501,9 @@ async function sendMkSaasDemoAdminNotification(input: {
 export const mailService = {
   /** Panelden gönderilen kampanya e-postaları için: hazır HTML ile gönderim. */
   async sendCampaignMail(options: { to: string; subject: string; html: string; text: string; headers?: Record<string, string> }) {
-    await dispatchMail(options)
+    // Toplu e-postalar info@ hesabındaki takma adla (bilgi@) gider; programların e-postaları info@ ile kalır.
+    const fromEmail = (process.env.CAMPAIGN_FROM_EMAIL || 'bilgi@woontegra.com').trim()
+    await dispatchMail({ from: `"Woontegra" <${fromEmail}>`, replyTo: fromEmail, ...options })
   },
 
   /** E-posta şablonlarında kullanılan site logosu adresi. */
