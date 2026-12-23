@@ -1232,6 +1232,8 @@ model EmailCampaignRecipient {
   downloadedAt  DateTime?
   downloadCount Int       @default(0)
   organization  String?
+  /// JSON: alıcıya özel alanlar; gönderimden sonra silinir
+  fields        String?
 
   @@unique([campaignId, email])
   @@index([status])
@@ -1252,6 +1254,8 @@ model EmailListMember {
   name         String?
   organization String?
   city         String?
+  /// JSON: alıcıya özel alanlar (ör. deneme hesabı giriş bilgileri)
+  fields       String?
   createdAt    DateTime @default(now())
 
   @@unique([listId, email])

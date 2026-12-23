@@ -317,12 +317,35 @@ function niceName(name: string): string {
     .join(' ')
 }
 
-function fillName(text: string, rawName: string, organization = ''): string {
+function fillName(text: string, rawName: string, organization = '', fields: Record<string, string> = {}): string {
   const name = niceName(rawName)
   const first = name.split(/\s+/)[0] || ''
   const put = (src: string, key: string, value: string) =>
     value ? src.replace(new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), value) : src.replace(new RegExp(`[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), '')
-  return put(put(put(text, 'adsoyad', name.trim()), 'ad', first), 'kurum', organization.trim())
+  const base = put(put(put(text, 'adsoyad', name.trim()), 'ad', first), 'kurum', organization.trim())
+  // Alıcıya özel alanlar: {{gecici_sifre}} gibi.
+  return base.replace(/\{\{\s*([a-z0-9_]{1,40})\s*\}\}/gi, (whole, key: string) => fields[key.toLowerCase()] ?? whole)
+}
+
+/** Alıcıya özel alanları temizler: anahtar küçük harf/rakam/alt çizgi, en fazla 20 alan. */
+export function sanitizeFields(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 20)) {
+    const key = k.trim().toLowerCase()
+    if (!/^[a-z0-9_]{1,40}$/.test(key)) continue
+    out[key] = String(v ?? '').slice(0, 500)
+  }
+  return Object.keys(out).length ? out : null
+}
+
+function parseFields(json: string | null | undefined): Record<string, string> {
+  if (!json) return {}
+  try {
+    return sanitizeFields(JSON.parse(json)) ?? {}
+  } catch {
+    return {}
+  }
 }
 
 async function couponBlock(code: string | null): Promise<string> {
@@ -402,14 +425,16 @@ export async function renderCampaignMail(input: {
   name: string
   email: string
   organization?: string | null
+  /** Alıcıya özel alanlar ({{gecici_sifre}} gibi). */
+  fields?: Record<string, string>
   documents?: CampaignDocument[]
   /** Bloklarla tasarlanmış e-posta; varsa düz metin yerine kullanılır. */
   design?: EmailDesign | null
   /** Kişiye özel takip anahtarı; yoksa (önizleme / test) bağlantılar takipsiz kalır. */
   token?: string | null
 }) {
-  const subject = fillName(input.subject, input.name, input.organization ?? '')
-  const body = fillName(input.body, input.name, input.organization ?? '')
+  const subject = fillName(input.subject, input.name, input.organization ?? '', input.fields)
+  const body = fillName(input.body, input.name, input.organization ?? '', input.fields)
   const pub = await settingsService.getPublic()
   const logoUrl = await mailService.getMailLogoUrl()
   const unsub = unsubscribeUrl(input.email)
@@ -424,7 +449,7 @@ export async function renderCampaignMail(input: {
       Woontegra Teknoloji Yazılım ve Dijital Hizmetler Ltd. Şti.${address ? ` · ${escapeMailHtml(address)}` : ''}<br/>
       Sorularınız için <a href="mailto:${CAMPAIGN_FROM_EMAIL}" style="color:#15803d;text-decoration:none;">${CAMPAIGN_FROM_EMAIL}</a> · Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#15803d;">abonelikten çıkın</a>.
     </p>`
-  const design = input.design ? mapDesignText(input.design, (x) => fillName(x, input.name, input.organization ?? '')) : null
+  const design = input.design ? mapDesignText(input.design, (x) => fillName(x, input.name, input.organization ?? '', input.fields)) : null
   const rawHtml = design
     ? renderDesignDocument({
         design,
@@ -469,7 +494,7 @@ export function selectRecipients(contacts: Contact[], audience: string, onlyCons
 }
 
 export async function createCampaign(input: CampaignInput) {
-  const recipients: { email: string; name: string; organization?: string | null }[] = input.audience.startsWith('list:')
+  const recipients: { email: string; name: string; organization?: string | null; fields?: string | null }[] = input.audience.startsWith('list:')
     ? await listRecipients(input.audience.slice(5), input.onlyConsented)
     : selectRecipients(await listContacts(), input.audience, input.onlyConsented)
   if (!recipients.length) {
@@ -486,8 +511,8 @@ export async function createCampaign(input: CampaignInput) {
   `
   for (const r of recipients) {
     await prisma.$executeRaw`
-      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status", "token", "organization")
-      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending', ${randomBytes(18).toString('base64url')}, ${r.organization || null})
+      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status", "token", "organization", "fields")
+      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending', ${randomBytes(18).toString('base64url')}, ${r.organization || null}, ${r.fields || null})
       ON CONFLICT ("campaignId", "email") DO NOTHING
     `
   }
@@ -535,7 +560,7 @@ export async function cancelCampaign(id: string) {
 
 /* ------------------------------------------------------- kendi listeleriniz */
 
-export type ListMemberInput = { email: string; name?: string; organization?: string; city?: string }
+export type ListMemberInput = { email: string; name?: string; organization?: string; city?: string; fields?: unknown }
 
 function httpError(message: string, status: number): Error {
   return Object.assign(new Error(message), { status })
@@ -600,13 +625,16 @@ export async function addEmailListMembers(listId: string, rows: ListMemberInput[
     const name = String(raw.name ?? '').trim().slice(0, 200) || null
     const organization = String(raw.organization ?? '').trim().slice(0, 200) || null
     const city = String(raw.city ?? '').trim().slice(0, 100) || null
+    const f = sanitizeFields(raw.fields)
+    const fields = f ? JSON.stringify(f) : null
     const res = await prisma.$queryRaw<{ inserted: boolean }[]>`
-      INSERT INTO "EmailListMember" ("id", "listId", "email", "name", "organization", "city", "createdAt")
-      VALUES (${randomUUID()}, ${listId}, ${email}, ${name}, ${organization}, ${city}, NOW())
+      INSERT INTO "EmailListMember" ("id", "listId", "email", "name", "organization", "city", "fields", "createdAt")
+      VALUES (${randomUUID()}, ${listId}, ${email}, ${name}, ${organization}, ${city}, ${fields}, NOW())
       ON CONFLICT ("listId", "email") DO UPDATE SET
         "name" = COALESCE(EXCLUDED."name", "EmailListMember"."name"),
         "organization" = COALESCE(EXCLUDED."organization", "EmailListMember"."organization"),
-        "city" = COALESCE(EXCLUDED."city", "EmailListMember"."city")
+        "city" = COALESCE(EXCLUDED."city", "EmailListMember"."city"),
+        "fields" = COALESCE(EXCLUDED."fields", "EmailListMember"."fields")
       RETURNING (xmax = 0) AS inserted
     `
     if (res[0]?.inserted) added += 1
@@ -615,19 +643,25 @@ export async function addEmailListMembers(listId: string, rows: ListMemberInput[
   return { added, updated, invalid }
 }
 
+/** Listedeki alıcıya özel alanları (ör. geçici şifreler) siler. */
+export async function clearEmailListFields(listId: string) {
+  const n = await prisma.$executeRaw`UPDATE "EmailListMember" SET "fields" = NULL WHERE "listId" = ${listId} AND "fields" IS NOT NULL`
+  return { cleared: n }
+}
+
 export async function deleteEmailListMember(listId: string, memberId: string) {
   await prisma.$executeRaw`DELETE FROM "EmailListMember" WHERE "id" = ${memberId} AND "listId" = ${listId}`
 }
 
 async function listRecipients(listId: string, onlyConsented: boolean) {
-  const rows = await prisma.$queryRaw<{ email: string; name: string | null; organization: string | null; consent: string | null }[]>`
-    SELECT m."email", m."name", m."organization", k."status" AS consent
+  const rows = await prisma.$queryRaw<{ email: string; name: string | null; organization: string | null; fields: string | null; consent: string | null }[]>`
+    SELECT m."email", m."name", m."organization", m."fields", k."status" AS consent
     FROM "EmailListMember" m LEFT JOIN "MarketingConsent" k ON k."email" = m."email"
     WHERE m."listId" = ${listId}
   `
   return rows
     .filter((r) => r.consent !== 'revoked' && (!onlyConsented || r.consent === 'granted'))
-    .map((r) => ({ email: r.email, name: r.name ?? '', organization: r.organization }))
+    .map((r) => ({ email: r.email, name: r.name ?? '', organization: r.organization, fields: r.fields }))
 }
 
 /* ------------------------------------------------- takip (açılma / tıklama) */
@@ -887,6 +921,7 @@ async function sendNext(): Promise<boolean> {
       documents: string | null
       organization: string | null
       design: string | null
+      fields: string | null
     }[]
   >`
     WITH next AS (
@@ -899,9 +934,9 @@ async function sendNext(): Promise<boolean> {
         LIMIT 1
         FOR UPDATE OF r SKIP LOCKED
       )
-      RETURNING "id", "email", "name", "campaignId", "token", "organization"
+      RETURNING "id", "email", "name", "campaignId", "token", "organization", "fields"
     )
-    SELECT next."id" AS rid, next."email", next."name", next."token", next."organization", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents", c."design"
+    SELECT next."id" AS rid, next."email", next."name", next."token", next."organization", next."fields", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents", c."design"
     FROM next JOIN "EmailCampaign" c ON c."id" = next."campaignId"
   `
   const row = rows[0]
@@ -933,12 +968,14 @@ async function sendNext(): Promise<boolean> {
       name: row.name ?? '',
       email: row.email,
       organization: row.organization,
+      fields: parseFields(row.fields),
       documents: parseDocuments(row.documents),
       design: parseDesign(row.design),
       token: row.token,
     })
     await mailService.sendCampaignMail({ to: row.email, ...mail })
-    await prisma.$executeRaw`UPDATE "EmailCampaignRecipient" SET "status" = 'sent', "sentAt" = NOW() WHERE "id" = ${row.rid}`
+    // Alıcıya özel alanlar (ör. geçici şifre) gönderimden sonra saklanmaz.
+    await prisma.$executeRaw`UPDATE "EmailCampaignRecipient" SET "status" = 'sent', "sentAt" = NOW(), "fields" = NULL WHERE "id" = ${row.rid}`
     await prisma.$executeRaw`UPDATE "EmailCampaign" SET "sentCount" = "sentCount" + 1 WHERE "id" = ${row.campaignId}`
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)

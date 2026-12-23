@@ -6,6 +6,7 @@ import {
   AUDIENCES,
   cancelCampaign,
   addEmailListMembers,
+  clearEmailListFields,
   createCampaign,
   createEmailList,
   deleteEmailList,
@@ -217,6 +218,14 @@ emailCampaignsRoutes.post('/admin/email/lists/:id/members', ...admin, async (req
     return res.json({ success: true, data: await addEmailListMembers(String(req.params.id), rows) })
   } catch (err) {
     return fail(res, err, 'Kişiler eklenemedi')
+  }
+})
+
+emailCampaignsRoutes.delete('/admin/email/lists/:id/fields', ...admin, async (req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await clearEmailListFields(String(req.params.id)) })
+  } catch (err) {
+    return fail(res, err, 'Alanlar silinemedi')
   }
 })
 
