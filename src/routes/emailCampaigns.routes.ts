@@ -29,6 +29,7 @@ import {
   verifyUnsubscribe,
   type CampaignKind,
 } from '../services/emailCampaigns.service'
+import { sanitizeDesign } from '../services/emailDesign'
 
 export const emailCampaignsRoutes = Router()
 
@@ -51,6 +52,7 @@ function readCampaignBody(req: Request) {
     audience: String(b.audience ?? 'consented'),
     onlyConsented: b.onlyConsented !== false,
     documents: sanitizeDocuments(b.documents),
+    design: sanitizeDesign(b.design),
   }
 }
 
@@ -153,7 +155,7 @@ emailCampaignsRoutes.get('/admin/email/campaigns', ...admin, async (_req: Reques
 
 emailCampaignsRoutes.post('/admin/email/campaigns', ...admin, async (req: Request, res: Response) => {
   const input = readCampaignBody(req)
-  if (!input.subject || !input.body.trim()) {
+  if (!input.subject || (!input.body.trim() && !input.design)) {
     return res.status(400).json({ success: false, message: 'Konu ve metin zorunludur.' })
   }
   try {

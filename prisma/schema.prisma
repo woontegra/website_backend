@@ -1211,6 +1211,8 @@ model EmailCampaign {
   finishedAt    DateTime?
   /// JSON: [{ label, url }] — e-postada indirilecek dokümanlar
   documents     String?
+  /// JSON: { theme, preheader, blocks } — bloklarla tasarlanan e-posta
+  design        String?
 }
 
 model EmailCampaignRecipient {

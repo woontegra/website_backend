@@ -6,6 +6,7 @@ import { mailService } from './mail.service'
 import { bhUpstreamFetch } from './bhWebapi.client'
 import { getBhAdminAuthorization } from './bhAdminAuth.service'
 import { settingsService } from './settings.service'
+import { designToText, mapDesignText, renderDesignDocument, sanitizeDesign, type EmailDesign } from './emailDesign'
 
 /**
  * Panelden e-posta kampanyası: alıcı listesi, ticari ileti izni, gönderim kuyruğu ve abonelikten çıkış.
@@ -304,12 +305,12 @@ function bodyToHtml(body: string): string {
     .join('')
 }
 
+/** {{ad}}, {{adsoyad}}, {{kurum}} alanlarını doldurur. Bilgi yoksa alan önündeki boşlukla birlikte kaldırılır ("Merhaba {{ad}}," → "Merhaba,"). */
 function fillName(text: string, name: string, organization = ''): string {
   const first = name.trim().split(/\s+/)[0] || ''
-  return text
-    .replace(/\{\{\s*ad\s*\}\}/gi, first || 'Merhaba')
-    .replace(/\{\{\s*adsoyad\s*\}\}/gi, name.trim() || '')
-    .replace(/\{\{\s*kurum\s*\}\}/gi, organization.trim() || '')
+  const put = (src: string, key: string, value: string) =>
+    value ? src.replace(new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), value) : src.replace(new RegExp(`[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), '')
+  return put(put(put(text, 'adsoyad', name.trim()), 'ad', first), 'kurum', organization.trim())
 }
 
 async function couponBlock(code: string | null): Promise<string> {
@@ -390,6 +391,8 @@ export async function renderCampaignMail(input: {
   email: string
   organization?: string | null
   documents?: CampaignDocument[]
+  /** Bloklarla tasarlanmış e-posta; varsa düz metin yerine kullanılır. */
+  design?: EmailDesign | null
   /** Kişiye özel takip anahtarı; yoksa (önizleme / test) bağlantılar takipsiz kalır. */
   token?: string | null
 }) {
@@ -409,10 +412,20 @@ export async function renderCampaignMail(input: {
       Woontegra Teknoloji Yazılım ve Dijital Hizmetler Ltd. Şti.${address ? ` · ${escapeMailHtml(address)}` : ''}<br/>
       Sorularınız için <a href="mailto:${CAMPAIGN_FROM_EMAIL}" style="color:#15803d;text-decoration:none;">${CAMPAIGN_FROM_EMAIL}</a> · Bu e-postaları almak istemiyorsanız <a href="${escapeMailHtml(unsub)}" style="color:#15803d;">abonelikten çıkın</a>.
     </p>`
-  const rawHtml = campaignDocument({ kind: input.kind, subject, bodyHtml, logoUrl, footerHtml })
+  const design = input.design ? mapDesignText(input.design, (x) => fillName(x, input.name, input.organization ?? '')) : null
+  const rawHtml = design
+    ? renderDesignDocument({
+        design,
+        subject,
+        logoUrl,
+        footerHtml,
+        extraHtml: (await couponBlock(input.couponCode)) + documentsBlock(docs, input.token ?? null),
+        absoluteUrl,
+      })
+    : campaignDocument({ kind: input.kind, subject, bodyHtml, logoUrl, footerHtml })
   const html = input.token ? applyTracking(rawHtml, input.token, unsub) : rawHtml
   const docText = docs.map((d) => `${d.label}: ${absoluteUrl(d.url)}`).join('\n')
-  const text = `${body}\n\n${input.couponCode ? `Kupon kodu: ${input.couponCode}\n\n` : ''}${
+  const text = `${design ? designToText(design, absoluteUrl) : body}\n\n${input.couponCode ? `Kupon kodu: ${input.couponCode}\n\n` : ''}${
     input.ctaUrl ? `${input.ctaLabel || 'Bağlantı'}: ${input.ctaUrl}\n\n` : ''
   }${docText ? `${docText}\n\n` : ''}Abonelikten çıkmak için: ${unsub}`
   return {
@@ -435,6 +448,7 @@ export type CampaignInput = {
   audience: string
   onlyConsented: boolean
   documents?: CampaignDocument[]
+  design?: EmailDesign | null
 }
 
 export function selectRecipients(contacts: Contact[], audience: string, onlyConsented: boolean) {
@@ -453,10 +467,10 @@ export async function createCampaign(input: CampaignInput) {
   }
   const id = randomUUID()
   await prisma.$executeRaw`
-    INSERT INTO "EmailCampaign" ("id", "kind", "subject", "body", "couponCode", "ctaLabel", "ctaUrl", "audience", "onlyConsented", "status", "totalCount", "createdAt", "documents")
+    INSERT INTO "EmailCampaign" ("id", "kind", "subject", "body", "couponCode", "ctaLabel", "ctaUrl", "audience", "onlyConsented", "status", "totalCount", "createdAt", "documents", "design")
     VALUES (${id}, ${input.kind}, ${input.subject.slice(0, 300)}, ${input.body.slice(0, 20000)}, ${input.couponCode || null},
             ${input.ctaLabel || null}, ${input.ctaUrl || null}, ${input.audience}, ${input.onlyConsented}, 'sending', ${recipients.length}, NOW(),
-            ${input.documents?.length ? JSON.stringify(input.documents) : null})
+            ${input.documents?.length ? JSON.stringify(input.documents) : null}, ${input.design ? JSON.stringify(input.design) : null})
   `
   for (const r of recipients) {
     await prisma.$executeRaw`
@@ -632,6 +646,15 @@ export function parseDocuments(json: string | null | undefined): CampaignDocumen
     return sanitizeDocuments(JSON.parse(json))
   } catch {
     return []
+  }
+}
+
+function parseDesign(json: string | null): EmailDesign | null {
+  if (!json) return null
+  try {
+    return sanitizeDesign(JSON.parse(json))
+  } catch {
+    return null
   }
 }
 
@@ -851,6 +874,7 @@ async function sendNext(): Promise<boolean> {
       token: string | null
       documents: string | null
       organization: string | null
+      design: string | null
     }[]
   >`
     WITH next AS (
@@ -865,7 +889,7 @@ async function sendNext(): Promise<boolean> {
       )
       RETURNING "id", "email", "name", "campaignId", "token", "organization"
     )
-    SELECT next."id" AS rid, next."email", next."name", next."token", next."organization", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents"
+    SELECT next."id" AS rid, next."email", next."name", next."token", next."organization", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents", c."design"
     FROM next JOIN "EmailCampaign" c ON c."id" = next."campaignId"
   `
   const row = rows[0]
@@ -898,6 +922,7 @@ async function sendNext(): Promise<boolean> {
       email: row.email,
       organization: row.organization,
       documents: parseDocuments(row.documents),
+      design: parseDesign(row.design),
       token: row.token,
     })
     await mailService.sendCampaignMail({ to: row.email, ...mail })
