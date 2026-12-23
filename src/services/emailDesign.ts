@@ -258,7 +258,12 @@ export function renderDesignDocument(input: {
   const logo = input.logoUrl
     ? `<img src="${escapeMailHtml(input.logoUrl)}" alt="Woontegra" width="150" style="display:${t.logoAlign === 'center' ? 'inline-block' : 'block'};max-width:150px;height:auto;border:0;outline:none;" />`
     : `<span style="font-family:${SANS};font-size:28px;font-weight:700;"><span style="color:#16a34a;">woon</span><span style="color:#1f3b63;">tegra</span></span>`
-  const body = blocks.map((b) => blockHtml(b, t, input.absoluteUrl)).join('')
+  // Doküman ve kupon kutusu imzanın üstünde dursun: son blok imzaysa ondan önce eklenir.
+  const sigIndex = blocks.length && blocks[blocks.length - 1].type === 'signature' ? blocks.length - 1 : blocks.length
+  const body =
+    blocks.slice(0, sigIndex).map((b) => blockHtml(b, t, input.absoluteUrl)).join('') +
+    input.extraHtml +
+    blocks.slice(sigIndex).map((b) => blockHtml(b, t, input.absoluteUrl)).join('')
   const pre = input.design.preheader.trim()
   const cardBorder = input.design.theme === 'minimal' ? '0' : '1px solid #dfe4ea'
   return `<!doctype html>
@@ -270,7 +275,7 @@ ${pre ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:t
     ${t.topBar ? `<tr><td style="height:5px;line-height:5px;font-size:0;background:${t.accent};">&nbsp;</td></tr>` : ''}
     <tr><td align="${t.logoAlign}" style="padding:24px 40px 18px;${t.hero ? '' : 'border-bottom:1px solid #eef1f4;'}">${logo}</td></tr>
     ${hero}
-    <tr><td style="padding:30px 40px 14px;">${body}${input.extraHtml}</td></tr>
+    <tr><td style="padding:30px 40px 14px;">${body}</td></tr>
     <tr><td style="padding:20px 40px;background:#f8fafc;border-top:1px solid #eef1f4;">${input.footerHtml}</td></tr>
   </table>
 </td></tr></table>
