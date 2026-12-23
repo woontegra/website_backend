@@ -52,6 +52,7 @@ import { adminSidebarBadgesRoutes } from './routes/sidebarBadges.admin.routes'
 import { siteVisitsRoutes } from './routes/siteVisits.routes'
 import { demoRequestsRoutes } from './routes/demoRequests.routes'
 import { emailCampaignsRoutes } from './routes/emailCampaigns.routes'
+import { campaignLinksPublicRoutes } from './routes/campaignLinks.public.routes'
 import { startEmailCampaignWorker } from './services/emailCampaigns.service'
 import {
   callCenterContextMiddleware,
@@ -201,6 +202,7 @@ app.use('/api/navigation-menu', navigationMenuPublicRoutes)
 app.use('/api', siteVisitsRoutes)
 app.use('/api', demoRequestsRoutes)
 app.use('/api', emailCampaignsRoutes)
+app.use('/api', campaignLinksPublicRoutes)
 /**
  * Sipariş güncelleme / silme — doğrudan app seviyesinde kayıtlı.
  * Bazı ortamlarda yalnızca `app.use('/api/admin', router)` zinciriyle tanımlanan PATCH/DELETE eşleşmeyebiliyor (404 "Endpoint bulunamadı").

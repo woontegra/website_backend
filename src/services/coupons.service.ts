@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { OrderStatus, Prisma } from '@prisma/client'
 import { prisma } from '../lib/prisma'
 import { resolveCartProductKeys } from '../lib/resolveCartProductKeys'
@@ -55,6 +55,25 @@ function readOptionalInt(value: unknown): number | null {
   return n
 }
 
+export const CAMPAIGN_TYPES = ['genel', 'baro', 'smmm', 'koop_odasi', 'diger'] as const
+
+function readCampaignType(value: unknown): string | null {
+  const v = String(value ?? '').trim()
+  return (CAMPAIGN_TYPES as readonly string[]).includes(v) ? v : null
+}
+
+function readInstitution(value: unknown): string | null {
+  const v = String(value ?? '').trim().slice(0, 150)
+  return v || null
+}
+
+/** Kampanya linki kodu: CMP_ + 12 harf/rakam (Bilirkişi Hesap kampanya linkleriyle aynı biçim). */
+function generateCampaignCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = randomBytes(12)
+  return 'CMP_' + Array.from(bytes, (b) => chars[b % chars.length]).join('')
+}
+
 function readDate(value: unknown): Date | null {
   if (value == null || value === '') return null
   const d = new Date(String(value))
@@ -80,6 +99,8 @@ function toAdmin(row: CouponRow) {
     perCustomerLimit: row.perCustomerLimit,
     firstPurchaseOnly: row.firstPurchaseOnly,
     minimumCartTotal: row.minimumCartTotal != null ? Number(row.minimumCartTotal) : null,
+    campaignType: row.campaignType,
+    institutionName: row.institutionName,
     archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -155,7 +176,9 @@ export const couponsService = {
 
   async create(input: Record<string, unknown>) {
     const name = String(input.name ?? '').trim()
-    const code = String(input.code ?? '').trim().toUpperCase()
+    const campaignType = readCampaignType(input.campaignType)
+    // Kampanya linkinde kod boş bırakılırsa otomatik üretilir.
+    const code = String(input.code ?? '').trim().toUpperCase() || (campaignType ? generateCampaignCode() : '')
     if (name.length < 2) fail('Kupon adı en az 2 karakter olmalıdır')
     if (!/^[A-Z0-9_-]{3,32}$/.test(code)) fail('Kupon kodu 3–32 karakter olmalı ve yalnızca harf, rakam, tire içermelidir')
     const discountType = asDiscountType(input.discountType)
@@ -181,6 +204,8 @@ export const couponsService = {
           perCustomerLimit: readOptionalInt(input.perCustomerLimit),
           firstPurchaseOnly: input.firstPurchaseOnly === true,
           minimumCartTotal: readOptionalMoney(input.minimumCartTotal),
+          campaignType,
+          institutionName: readInstitution(input.institutionName),
         },
         include: includeProducts,
       })
@@ -225,6 +250,8 @@ export const couponsService = {
           firstPurchaseOnly: input.firstPurchaseOnly !== undefined ? input.firstPurchaseOnly === true : undefined,
           minimumCartTotal:
             input.minimumCartTotal !== undefined ? readOptionalMoney(input.minimumCartTotal) : undefined,
+          campaignType: input.campaignType !== undefined ? readCampaignType(input.campaignType) : undefined,
+          institutionName: input.institutionName !== undefined ? readInstitution(input.institutionName) : undefined,
         },
       })
     } catch (err) {
@@ -331,4 +358,33 @@ export const couponsService = {
     })
     return { ...quote, currency: priced.currency }
   },
+}
+
+
+/** Kampanya linki (/k/KOD) için herkese açık bilgi: yalnız geçerli ve link olarak işaretli kampanyalar. */
+export async function getPublicCampaignLink(rawCode: string) {
+  const code = String(rawCode ?? '').trim().toUpperCase()
+  if (!/^[A-Z0-9_-]{3,32}$/.test(code)) return null
+  const row = await prisma.coupon.findUnique({
+    where: { code },
+    include: { products: { include: { product: { select: { id: true, name: true, slug: true } } } } },
+  })
+  if (!row || row.archivedAt || !row.isActive || !row.campaignType) return null
+  const now = Date.now()
+  if (row.startsAt && row.startsAt.getTime() > now) return null
+  if (row.endsAt && row.endsAt.getTime() < now) return null
+  if (row.usageLimit != null) {
+    const used = await prisma.order.count({ where: { couponCodeSnapshot: code, status: { notIn: USAGE_EXCLUDED } } })
+    if (used >= row.usageLimit) return null
+  }
+  return {
+    code: row.code,
+    name: row.name,
+    institutionName: row.institutionName,
+    campaignType: row.campaignType,
+    discountType: row.discountType === 'fixed_amount' ? 'fixed_amount' : 'percent',
+    discountValue: Number(row.discountValue),
+    endsAt: row.endsAt?.toISOString() ?? null,
+    products: row.products.map((p) => ({ id: p.product.id, name: p.product.name, slug: p.product.slug })),
+  }
 }

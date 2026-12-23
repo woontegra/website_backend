@@ -445,6 +445,10 @@ model Coupon {
   perCustomerLimit   Int?
   firstPurchaseOnly  Boolean         @default(false)
   minimumCartTotal   Decimal?        @db.Decimal(12, 2)
+  /// Kampanya linki türü (genel | baro | smmm | koop_odasi | diger); boşsa yalnız kupon kodu
+  campaignType       String?
+  /// Kampanyanın verildiği kurum (ör. Adana SMMMO)
+  institutionName    String?
   archivedAt         DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
