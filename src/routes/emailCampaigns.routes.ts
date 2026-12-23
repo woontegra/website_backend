@@ -5,8 +5,15 @@ import { mailService } from '../services/mail.service'
 import {
   AUDIENCES,
   cancelCampaign,
+  addEmailListMembers,
   createCampaign,
+  createEmailList,
+  deleteEmailList,
+  deleteEmailListMember,
   getCampaignReport,
+  listEmailListMembers,
+  listEmailLists,
+  renameEmailList,
   grantMarketingConsent,
   listCampaigns,
   listConsentRecords,
@@ -119,6 +126,9 @@ emailCampaignsRoutes.get('/admin/email/contacts', ...admin, async (_req: Request
       const all = selectRecipients(contacts, id, false)
       return { id, label: a.label, total: all.length, consented: all.filter((c) => c.consent === 'granted').length }
     })
+    for (const l of await listEmailLists()) {
+      audiences.push({ id: `list:${l.id}`, label: `Listem: ${l.name}`, total: l.total - l.revoked, consented: l.consented })
+    }
     return res.json({ success: true, data: { contacts, audiences } })
   } catch (err) {
     return fail(res, err, 'Alıcı listesi alınamadı')
@@ -150,6 +160,70 @@ emailCampaignsRoutes.post('/admin/email/campaigns', ...admin, async (req: Reques
     return res.json({ success: true, data: await createCampaign(input) })
   } catch (err) {
     return fail(res, err, 'Kampanya başlatılamadı')
+  }
+})
+
+/* Kendi listeleriniz */
+emailCampaignsRoutes.get('/admin/email/lists', ...admin, async (_req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await listEmailLists() })
+  } catch (err) {
+    return fail(res, err, 'Listeler alınamadı')
+  }
+})
+
+emailCampaignsRoutes.post('/admin/email/lists', ...admin, async (req: Request, res: Response) => {
+  const b = (req.body ?? {}) as Record<string, unknown>
+  try {
+    return res.json({ success: true, data: await createEmailList(String(b.name ?? ''), String(b.description ?? '')) })
+  } catch (err) {
+    return fail(res, err, 'Liste oluşturulamadı')
+  }
+})
+
+emailCampaignsRoutes.patch('/admin/email/lists/:id', ...admin, async (req: Request, res: Response) => {
+  const b = (req.body ?? {}) as Record<string, unknown>
+  try {
+    await renameEmailList(String(req.params.id), String(b.name ?? ''), String(b.description ?? ''))
+    return res.json({ success: true })
+  } catch (err) {
+    return fail(res, err, 'Liste güncellenemedi')
+  }
+})
+
+emailCampaignsRoutes.delete('/admin/email/lists/:id', ...admin, async (req: Request, res: Response) => {
+  try {
+    await deleteEmailList(String(req.params.id))
+    return res.json({ success: true })
+  } catch (err) {
+    return fail(res, err, 'Liste silinemedi')
+  }
+})
+
+emailCampaignsRoutes.get('/admin/email/lists/:id/members', ...admin, async (req: Request, res: Response) => {
+  try {
+    return res.json({ success: true, data: await listEmailListMembers(String(req.params.id)) })
+  } catch (err) {
+    return fail(res, err, 'Kişiler alınamadı')
+  }
+})
+
+emailCampaignsRoutes.post('/admin/email/lists/:id/members', ...admin, async (req: Request, res: Response) => {
+  const rows = (req.body ?? {}).rows
+  if (!Array.isArray(rows) || !rows.length) return res.status(400).json({ success: false, message: 'Eklenecek kişi yok.' })
+  try {
+    return res.json({ success: true, data: await addEmailListMembers(String(req.params.id), rows) })
+  } catch (err) {
+    return fail(res, err, 'Kişiler eklenemedi')
+  }
+})
+
+emailCampaignsRoutes.delete('/admin/email/lists/:id/members/:memberId', ...admin, async (req: Request, res: Response) => {
+  try {
+    await deleteEmailListMember(String(req.params.id), String(req.params.memberId))
+    return res.json({ success: true })
+  } catch (err) {
+    return fail(res, err, 'Kişi silinemedi')
   }
 })
 

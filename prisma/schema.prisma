@@ -1229,9 +1229,30 @@ model EmailCampaignRecipient {
   clickCount    Int       @default(0)
   downloadedAt  DateTime?
   downloadCount Int       @default(0)
+  organization  String?
 
   @@unique([campaignId, email])
   @@index([status])
+}
+
+/// Mail merkezi: panelden yönetilen alıcı listesi (barolar, muhasebeciler, odalar...).
+model EmailList {
+  id          String   @id
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+}
+
+model EmailListMember {
+  id           String   @id
+  listId       String
+  email        String
+  name         String?
+  organization String?
+  city         String?
+  createdAt    DateTime @default(now())
+
+  @@unique([listId, email])
 }
 
 /// E-posta açılma / tıklama / doküman indirme kayıtları.

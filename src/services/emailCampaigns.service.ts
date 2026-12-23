@@ -304,9 +304,12 @@ function bodyToHtml(body: string): string {
     .join('')
 }
 
-function fillName(text: string, name: string): string {
+function fillName(text: string, name: string, organization = ''): string {
   const first = name.trim().split(/\s+/)[0] || ''
-  return text.replace(/\{\{\s*ad\s*\}\}/gi, first || 'Merhaba').replace(/\{\{\s*adsoyad\s*\}\}/gi, name.trim() || '')
+  return text
+    .replace(/\{\{\s*ad\s*\}\}/gi, first || 'Merhaba')
+    .replace(/\{\{\s*adsoyad\s*\}\}/gi, name.trim() || '')
+    .replace(/\{\{\s*kurum\s*\}\}/gi, organization.trim() || '')
 }
 
 async function couponBlock(code: string | null): Promise<string> {
@@ -385,12 +388,13 @@ export async function renderCampaignMail(input: {
   ctaUrl: string | null
   name: string
   email: string
+  organization?: string | null
   documents?: CampaignDocument[]
   /** Kişiye özel takip anahtarı; yoksa (önizleme / test) bağlantılar takipsiz kalır. */
   token?: string | null
 }) {
-  const subject = fillName(input.subject, input.name)
-  const body = fillName(input.body, input.name)
+  const subject = fillName(input.subject, input.name, input.organization ?? '')
+  const body = fillName(input.body, input.name, input.organization ?? '')
   const pub = await settingsService.getPublic()
   const logoUrl = await mailService.getMailLogoUrl()
   const unsub = unsubscribeUrl(input.email)
@@ -439,8 +443,9 @@ export function selectRecipients(contacts: Contact[], audience: string, onlyCons
 }
 
 export async function createCampaign(input: CampaignInput) {
-  const contacts = await listContacts()
-  const recipients = selectRecipients(contacts, input.audience, input.onlyConsented)
+  const recipients: { email: string; name: string; organization?: string | null }[] = input.audience.startsWith('list:')
+    ? await listRecipients(input.audience.slice(5), input.onlyConsented)
+    : selectRecipients(await listContacts(), input.audience, input.onlyConsented)
   if (!recipients.length) {
     const err = new Error('Seçilen grupta e-posta gönderilebilecek kimse yok.') as Error & { status: number }
     err.status = 400
@@ -455,8 +460,8 @@ export async function createCampaign(input: CampaignInput) {
   `
   for (const r of recipients) {
     await prisma.$executeRaw`
-      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status", "token")
-      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending', ${randomBytes(18).toString('base64url')})
+      INSERT INTO "EmailCampaignRecipient" ("id", "campaignId", "email", "name", "status", "token", "organization")
+      VALUES (${randomUUID()}, ${id}, ${r.email}, ${r.name || null}, 'pending', ${randomBytes(18).toString('base64url')}, ${r.organization || null})
       ON CONFLICT ("campaignId", "email") DO NOTHING
     `
   }
@@ -482,20 +487,121 @@ export async function listCampaigns() {
       openedCount: number
       clickedCount: number
       downloadedCount: number
+      listName: string | null
     }[]
   >`
     SELECT c."id", c."kind", c."subject", c."audience", c."onlyConsented", c."couponCode", c."status", c."totalCount", c."sentCount", c."failedCount",
            c."createdAt", c."finishedAt",
            (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."openedAt" IS NOT NULL) AS "openedCount",
            (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."clickedAt" IS NOT NULL) AS "clickedCount",
-           (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."downloadedAt" IS NOT NULL) AS "downloadedCount"
-    FROM "EmailCampaign" c ORDER BY c."createdAt" DESC LIMIT 200
+           (SELECT COUNT(*)::int FROM "EmailCampaignRecipient" r WHERE r."campaignId" = c."id" AND r."downloadedAt" IS NOT NULL) AS "downloadedCount",
+           l."name" AS "listName"
+    FROM "EmailCampaign" c
+    LEFT JOIN "EmailList" l ON c."audience" = 'list:' || l."id"
+    ORDER BY c."createdAt" DESC LIMIT 200
   `
 }
 
 export async function cancelCampaign(id: string) {
   await prisma.$executeRaw`UPDATE "EmailCampaignRecipient" SET "status" = 'skipped' WHERE "campaignId" = ${id} AND "status" = 'pending'`
   await prisma.$executeRaw`UPDATE "EmailCampaign" SET "status" = 'cancelled', "finishedAt" = NOW() WHERE "id" = ${id} AND "status" = 'sending'`
+}
+
+/* ------------------------------------------------------- kendi listeleriniz */
+
+export type ListMemberInput = { email: string; name?: string; organization?: string; city?: string }
+
+function httpError(message: string, status: number): Error {
+  return Object.assign(new Error(message), { status })
+}
+
+export async function listEmailLists() {
+  return prisma.$queryRaw<{ id: string; name: string; description: string | null; createdAt: Date; total: number; consented: number; revoked: number }[]>`
+    SELECT l."id", l."name", l."description", l."createdAt",
+      (SELECT COUNT(*)::int FROM "EmailListMember" m WHERE m."listId" = l."id") AS total,
+      (SELECT COUNT(*)::int FROM "EmailListMember" m JOIN "MarketingConsent" k ON k."email" = m."email" AND k."status" = 'granted' WHERE m."listId" = l."id") AS consented,
+      (SELECT COUNT(*)::int FROM "EmailListMember" m JOIN "MarketingConsent" k ON k."email" = m."email" AND k."status" = 'revoked' WHERE m."listId" = l."id") AS revoked
+    FROM "EmailList" l ORDER BY l."createdAt" DESC
+  `
+}
+
+export async function createEmailList(name: string, description: string) {
+  const n = name.trim().slice(0, 120)
+  if (!n) throw httpError('Liste adı zorunludur.', 400)
+  const id = randomUUID()
+  await prisma.$executeRaw`
+    INSERT INTO "EmailList" ("id", "name", "description", "createdAt") VALUES (${id}, ${n}, ${description.trim().slice(0, 500) || null}, NOW())
+  `
+  return { id }
+}
+
+export async function renameEmailList(id: string, name: string, description: string) {
+  const n = name.trim().slice(0, 120)
+  if (!n) throw httpError('Liste adı zorunludur.', 400)
+  await prisma.$executeRaw`UPDATE "EmailList" SET "name" = ${n}, "description" = ${description.trim().slice(0, 500) || null} WHERE "id" = ${id}`
+}
+
+/** Listeyi ve kişilerini siler. Gönderilmiş kampanyaların raporları etkilenmez. */
+export async function deleteEmailList(id: string) {
+  await prisma.$executeRaw`DELETE FROM "EmailListMember" WHERE "listId" = ${id}`
+  await prisma.$executeRaw`DELETE FROM "EmailList" WHERE "id" = ${id}`
+}
+
+export async function listEmailListMembers(listId: string) {
+  return prisma.$queryRaw<{ id: string; email: string; name: string | null; organization: string | null; city: string | null; createdAt: Date; consent: string | null }[]>`
+    SELECT m."id", m."email", m."name", m."organization", m."city", m."createdAt", k."status" AS consent
+    FROM "EmailListMember" m LEFT JOIN "MarketingConsent" k ON k."email" = m."email"
+    WHERE m."listId" = ${listId}
+    ORDER BY m."createdAt" DESC, m."email" ASC
+  `
+}
+
+/** Kişileri listeye ekler; aynı e-posta varsa bilgilerini günceller. Geçersiz adresleri sayar ve atlar. */
+export async function addEmailListMembers(listId: string, rows: ListMemberInput[]) {
+  const exists = await prisma.$queryRaw<{ n: bigint }[]>`SELECT COUNT(*) AS n FROM "EmailList" WHERE "id" = ${listId}`
+  if (!Number(exists[0]?.n ?? 0)) throw httpError('Liste bulunamadı.', 404)
+  let added = 0
+  let updated = 0
+  let invalid = 0
+  const seen = new Set<string>()
+  for (const raw of rows.slice(0, 20000)) {
+    const email = normEmail(raw.email)
+    if (!EMAIL_RE.test(email) || seen.has(email)) {
+      if (!EMAIL_RE.test(email)) invalid += 1
+      continue
+    }
+    seen.add(email)
+    const name = String(raw.name ?? '').trim().slice(0, 200) || null
+    const organization = String(raw.organization ?? '').trim().slice(0, 200) || null
+    const city = String(raw.city ?? '').trim().slice(0, 100) || null
+    const res = await prisma.$queryRaw<{ inserted: boolean }[]>`
+      INSERT INTO "EmailListMember" ("id", "listId", "email", "name", "organization", "city", "createdAt")
+      VALUES (${randomUUID()}, ${listId}, ${email}, ${name}, ${organization}, ${city}, NOW())
+      ON CONFLICT ("listId", "email") DO UPDATE SET
+        "name" = COALESCE(EXCLUDED."name", "EmailListMember"."name"),
+        "organization" = COALESCE(EXCLUDED."organization", "EmailListMember"."organization"),
+        "city" = COALESCE(EXCLUDED."city", "EmailListMember"."city")
+      RETURNING (xmax = 0) AS inserted
+    `
+    if (res[0]?.inserted) added += 1
+    else updated += 1
+  }
+  return { added, updated, invalid }
+}
+
+export async function deleteEmailListMember(listId: string, memberId: string) {
+  await prisma.$executeRaw`DELETE FROM "EmailListMember" WHERE "id" = ${memberId} AND "listId" = ${listId}`
+}
+
+async function listRecipients(listId: string, onlyConsented: boolean) {
+  const rows = await prisma.$queryRaw<{ email: string; name: string | null; organization: string | null; consent: string | null }[]>`
+    SELECT m."email", m."name", m."organization", k."status" AS consent
+    FROM "EmailListMember" m LEFT JOIN "MarketingConsent" k ON k."email" = m."email"
+    WHERE m."listId" = ${listId}
+  `
+  return rows
+    .filter((r) => r.consent !== 'revoked' && (!onlyConsented || r.consent === 'granted'))
+    .map((r) => ({ email: r.email, name: r.name ?? '', organization: r.organization }))
 }
 
 /* ------------------------------------------------- takip (açılma / tıklama) */
@@ -654,10 +760,13 @@ export async function getCampaignReport(id: string) {
       createdAt: Date
       finishedAt: Date | null
       documents: string | null
+      listName: string | null
     }[]
   >`
-    SELECT "id", "kind", "subject", "audience", "status", "totalCount", "sentCount", "failedCount", "createdAt", "finishedAt", "documents"
-    FROM "EmailCampaign" WHERE "id" = ${id}
+    SELECT c."id", c."kind", c."subject", c."audience", c."status", c."totalCount", c."sentCount", c."failedCount", c."createdAt", c."finishedAt",
+           c."documents", l."name" AS "listName"
+    FROM "EmailCampaign" c LEFT JOIN "EmailList" l ON c."audience" = 'list:' || l."id"
+    WHERE c."id" = ${id}
   `
   const c = campaigns[0]
   if (!c) {
@@ -669,6 +778,7 @@ export async function getCampaignReport(id: string) {
     {
       email: string
       name: string | null
+      organization: string | null
       status: string
       error: string | null
       sentAt: Date | null
@@ -681,7 +791,7 @@ export async function getCampaignReport(id: string) {
       unsubscribed: boolean
     }[]
   >`
-    SELECT r."email", r."name", r."status", r."error", r."sentAt", r."openedAt", r."openCount", r."clickedAt", r."clickCount",
+    SELECT r."email", r."name", r."organization", r."status", r."error", r."sentAt", r."openedAt", r."openCount", r."clickedAt", r."clickCount",
            r."downloadedAt", r."downloadCount",
            EXISTS (SELECT 1 FROM "MarketingConsent" m WHERE m."email" = r."email" AND m."status" = 'revoked' AND m."revokedAt" >= ${c.createdAt}) AS "unsubscribed"
     FROM "EmailCampaignRecipient" r WHERE r."campaignId" = ${id}
@@ -740,6 +850,7 @@ async function sendNext(): Promise<boolean> {
       ctaUrl: string | null
       token: string | null
       documents: string | null
+      organization: string | null
     }[]
   >`
     WITH next AS (
@@ -752,9 +863,9 @@ async function sendNext(): Promise<boolean> {
         LIMIT 1
         FOR UPDATE OF r SKIP LOCKED
       )
-      RETURNING "id", "email", "name", "campaignId", "token"
+      RETURNING "id", "email", "name", "campaignId", "token", "organization"
     )
-    SELECT next."id" AS rid, next."email", next."name", next."token", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents"
+    SELECT next."id" AS rid, next."email", next."name", next."token", next."organization", c."id" AS "campaignId", c."kind", c."subject", c."body", c."couponCode", c."ctaLabel", c."ctaUrl", c."documents"
     FROM next JOIN "EmailCampaign" c ON c."id" = next."campaignId"
   `
   const row = rows[0]
@@ -785,6 +896,7 @@ async function sendNext(): Promise<boolean> {
       ctaUrl: row.ctaUrl,
       name: row.name ?? '',
       email: row.email,
+      organization: row.organization,
       documents: parseDocuments(row.documents),
       token: row.token,
     })
