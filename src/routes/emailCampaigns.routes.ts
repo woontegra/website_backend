@@ -249,7 +249,7 @@ emailCampaignsRoutes.post('/admin/email/campaigns/:id/cancel', ...admin, async (
 emailCampaignsRoutes.post('/admin/email/preview', ...admin, async (req: Request, res: Response) => {
   const input = readCampaignBody(req)
   try {
-    const mail = await renderCampaignMail({ ...input, name: 'Ahmet Yılmaz', email: 'ornek@woontegra.com' })
+    const mail = await renderCampaignMail({ ...input, name: 'Ahmet Yılmaz', organization: 'İzmir Barosu', email: 'ornek@woontegra.com' })
     return res.json({ success: true, data: { subject: mail.subject, html: mail.html } })
   } catch (err) {
     return fail(res, err, 'Önizleme oluşturulamadı')
@@ -263,7 +263,7 @@ emailCampaignsRoutes.post('/admin/email/test', ...admin, async (req: Request, re
     return res.status(400).json({ success: false, message: 'Geçerli bir test e-posta adresi girin.' })
   }
   try {
-    const mail = await renderCampaignMail({ ...input, name: 'Test', email: to })
+    const mail = await renderCampaignMail({ ...input, name: 'Test', organization: 'Örnek Kurum', email: to })
     await mailService.sendCampaignMail({ to, ...mail, subject: `[TEST] ${mail.subject}` })
     return res.json({ success: true })
   } catch (err) {
