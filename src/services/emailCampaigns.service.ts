@@ -306,8 +306,20 @@ function bodyToHtml(body: string): string {
 }
 
 /** {{ad}}, {{adsoyad}}, {{kurum}} alanlarını doldurur. Bilgi yoksa alan önündeki boşlukla birlikte kaldırılır ("Merhaba {{ad}}," → "Merhaba,"). */
-function fillName(text: string, name: string, organization = ''): string {
-  const first = name.trim().split(/\s+/)[0] || ''
+/** Tamamı büyük harfle yazılmış kişi adını "Levent Deniz" biçimine çevirir (Excel listelerinde sık görülür). */
+function niceName(name: string): string {
+  const n = name.trim().replace(/\s+/g, ' ')
+  if (!n || n !== n.toLocaleUpperCase('tr') || !/[A-ZÇĞİÖŞÜ]/.test(n)) return n
+  return n
+    .toLocaleLowerCase('tr')
+    .split(' ')
+    .map((w) => (w ? w.charAt(0).toLocaleUpperCase('tr') + w.slice(1) : w))
+    .join(' ')
+}
+
+function fillName(text: string, rawName: string, organization = ''): string {
+  const name = niceName(rawName)
+  const first = name.split(/\s+/)[0] || ''
   const put = (src: string, key: string, value: string) =>
     value ? src.replace(new RegExp(`\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), value) : src.replace(new RegExp(`[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}`, 'gi'), '')
   return put(put(put(text, 'adsoyad', name.trim()), 'ad', first), 'kurum', organization.trim())
